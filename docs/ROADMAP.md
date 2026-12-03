@@ -150,7 +150,7 @@ current session; `settings` NameError; role/org trusted from JWT claims; hard-co
 `expires_in`; 7 copies of the token-check block; unused refresh JWT.
 
 - [x] Per-user lock order for session and credential changes; re-checks under the lock (security audit, F8)
-- [x] Security audit (gate check 6): no confirmed Critical/High findings (four found and fixed, see step 3 report)
+- [x] Security audit (gate check 6): no confirmed Critical/High findings (six found and fixed: four in run 1, two in run 2; see step 3 report)
 
 **Exit criteria:** ASVS V2/V3 items for these flows pass; coverage ≥ 90 % on auth services.
 

@@ -1,8 +1,8 @@
 # Milestone 3: Authentication core
 
 - PR: #5
-- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47182215046
-- Verdict: **GATE IN PROGRESS** (all sections ✅; review rounds 1–6 FAIL, fixes below; security audit re-run (run 2) done; round 7 pending)
+- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47185925515
+- Verdict: **GATE IN PROGRESS** (all sections ✅; review rounds 1–7 FAIL, fixes below; security audit re-run (run 2) done; round 8 pending)
 
 Scenario plans below were written **before** the code (process rule). Ids map to test names
 `test_s3_<section>_<nn>_...`; *CI step* means a named step in the CI workflow.
@@ -16,13 +16,13 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.3 | Request dependencies: `client_info`, `get_current_user` | ✅ | 14 / 14 | CI run 46047567713 (3.3-09 also on the real stack in 3.6-12); 3.3-14 in run 46080870382 |
 | 3.4 | Signup and login: lockout, rehash, session strategies | ✅ | 24 / 25 | CI run 46049595954; 3.4-17 in run 46051473324; 3.4-20/21 in run 46079219114; 3.4-22/23 in run 46080870382; 3.4-24 is a pinned known gap (step 6); 3.4-25 failing first in run 47181716640, passing in 47182215046 |
 | 3.5 | Refresh rotation, reuse detection, logout, logout-all | ✅ | 19 / 19 | CI run 46050265813; 3.5-13 in run 46051473324; 3.5-15 in run 46079219114; 3.5-16 in run 46080870382; 3.5-17..19 in run 46082036988 |
-| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 21 / 21 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297 |
+| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 21 / 21 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515 |
 | 3.7 | Carried from step 1: 499 on client disconnect, broader log redaction | ✅ | 9 / 9 | CI run 46052631869; 3.7-09 in run 46080870382 |
-| 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 17 / 17 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297 |
-| 3.9 | Request body limit (security audit run 2) | ✅ | 5 / 5 | Failing first in run 47181716640; passing in 47182215046; 3.9-04 in the run after it |
-| | **Total** | | **134 / 135** | 89 planned + 46 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2) |
+| 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 20 / 20 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297; 3.8-18..20 in run 47185925515 |
+| 3.9 | Request body limit (security audit run 2) | ✅ | 9 / 9 | Failing first in run 47181716640; passing in 47182215046; 3.9-04 in run 47182762724; 3.9-06..09 in run 47185925515 |
+| | **Total** | | **141 / 142** | 89 planned + 53 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2); 3.8-18..20, 3.9-06..09 (review round 7) |
 
-**Totals:** 135 scenarios: 134 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 13 (F1–F11, F13, F14); 2 expected red runs (F12, F15: tests pushed before their fixes).
+**Totals:** 142 scenarios: 141 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 15 (F1–F11, F13, F14, F16, F17); 2 expected red runs (F12, F15: tests pushed before their fixes).
 
 ## Design decisions for this step
 
@@ -286,6 +286,8 @@ size caps applied. `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_B
 | F13 | CI test (run 46080669546) | 3.4-19 errored (fixture `race_email` not found); 3.4-23 failed (disabled signup still in the OpenAPI document) | (1) Rewriting 3.4-03 deleted the fixture that sat between the two tests; (2) setting `include_in_schema` on the route after inclusion didn't reach the generated document | (1) Fixture restored; (2) the schema generator leaves switched-off paths out | Fixed (run 46080870382) |
 | F14 | CI test (runs 46084419736, 46084572013) | 3.8-14 "disabled before reserving" answered 500 (`savepoint "sa_savepoint_7" does not exist`) | Test fault: it paused the request while its read transaction (a savepoint on the test's shared connection) was still open and wrote through the same connection, so the savepoints interleaved. Moving the pause earlier didn't help: no point before the reservation has the read transaction closed | That case is tested at the service level (`verify_current_password` with the account disabled after it was loaded); the "removed while verifying" case stays over HTTP (paused after `end_read`) | Fixed (run 46084765029) |
 | F15 | CI test (run 47181716640) | 3.4-25 and 3.9-01/02 failed: the right password on a locked, rehash-due account ran `['verify', 'hash']`; oversized bodies answered 422 after being read whole | Expected: tests for the two audit run 2 findings were pushed before their fixes, to prove the findings | Upgrade hash only when `can_log_in`; `BodySizeLimitMiddleware` | Expected red run; fixed (run 47182215046) |
+| F16 | CI type check (run 46085434523, at 4091fc0); found by review round 7, M2, not logged at the time | `mypy --strict`: `test_s3_6_me.py:347: Incompatible types in assignment` and `:352: "str" has no attribute "status_code"` | The new 3.6-21 reused one loop variable for a password string and then for a response | Separate names (commit 0e78fd5); the failure log is now checked against the run list before each review | Fixed (run 46085635297) |
+| F17 | CI type check (run 47185101709, at 504b3fe) | `mypy --strict`: `Module "app.services.auth" does not explicitly export attribute "InvalidToken"` in the new 3.8-20 | Same class as F10: the test referenced a name through a module that only imports it (tests, lint, Compose all passed in that run: 572 passed) | Taken from `app.core.security`, where it is defined (commit b5837a1) | Fixed (run 47185925515) |
 
 ## Gate
 
@@ -352,7 +354,9 @@ refused, new accepted).
   [reviews/step-3-round-5.md](reviews/step-3-round-5.md). Resolution below.
 - Round 6 (commit e3b0ebd): **FAIL**, 8.7/10, three High findings. Verbatim:
   [reviews/step-3-round-6.md](reviews/step-3-round-6.md). Resolution below.
-- Round 7: pending.
+- Round 7 (commit 01ec3fc): **FAIL**, 8.8/10, one High finding. Verbatim:
+  [reviews/step-3-round-7.md](reviews/step-3-round-7.md). Resolution below.
+- Round 8: pending.
 
 **Round 1 resolution**
 
@@ -445,6 +449,24 @@ refused, new accepted).
 | L4 | Latest run and 3.6-18 evidence point at the runs that contain them |
 | L5 | The access token's `exp` and `expires_in` are capped at the session's absolute end (3.5-17 asserts `expires_in == 1` at 12 h − 1 s) |
 | Missing scenarios | All added: 3.8-13 (C7 stale re-entry), 3.8-06 (burst), 3.6-20 (lockout vs remedy), 3.6-19 (body), 3.8-05 (counter), 3.5-17 (`expires_in`) |
+
+**Round 7 resolution**
+
+| # | Resolution |
+| --- | --- |
+| H1 | Option (a), and ADR-0012 amended: the session row keeps `reauth_failures` (recorded wrong passwords) apart from `reauth_pending` (checks still running) and `reauth_reserved_at`. Only recorded failures end the session; a full budget held by running checks answers 409 `auth.reauth_busy` (audited, documented in OpenAPI and README). A check that never reports back counts as wrong after `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS` (default 120, 30–900), so a lost failure can't give a thief an extra guess. 3.8-18: two typos, then two parallel right passwords: 409 and 204, the owner stays, counters 0/0 (2 routes). 3.8-06 now expects 409 for the eight and for the right password; 3.8-17 tests the timeout at its exact boundary with an injected clock |
+| M1 | 3.6-21 reordered: the target is already gone, two typos, two right-password 404 clicks, then a typo: 401 and still signed in with 1 failure. Without the round 6 fix the second click answers 409, so the test fails. The parallel version is 3.8-18 |
+| M2 | F16 added; F17 (this round's own red type check) too; totals now say 15 fixed |
+| M3 | 413 in `API_ERROR_RESPONSES` (every versioned route) and 409 `auth.reauth_busy` on the four re-entry routes; ARCHITECTURE §3 (middleware line), §7 (status codes) and §8 (request size row); README "Notes for API clients" |
+| L1 | 3.9-06: the declared path with a `receive` that fails if called; 3.9-07: exactly `max_bytes` passes, `max_bytes + 1` is 413, declared and chunked |
+| L2 | `Content-Length` must match `[0-9]+` (fullmatch); anything else is ignored and the bytes received are counted. 3.9-08: `²`, `abc`, `-1`, `1e3`, ` 12`, empty |
+| L3 | The reservation reads the live row first; a session that is over (revoked or expired) is refused as over and never revoked or audited as a re-entry failure. 3.8-20 (service level, `now` = `expires_at`) |
+| L4 | Header run link updated; 3.9-04 run id given; ROADMAP audit line now "six found and fixed"; 3.4-25 tagged C6 only |
+| L5 | The dummy-verify sentence is back in the lockout bullet of ARCHITECTURE §6 |
+| L6 | 3.8-19: a refresh queued on the user lock behind a reservation copies the reserved slot; the failure is then recorded on the new row |
+| Missing scenarios | All seven added: 3.8-18, 3.6-21, 3.8-19, 3.8-20, 3.9-07, 3.9-08 and 3.9-09 (413 on uvicorn in the Compose job) |
+
+The round 6 resolution below names `reauth_attempts`, the single counter this round replaced.
 
 **Round 6 resolution**
 
