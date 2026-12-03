@@ -17,7 +17,7 @@ from app.schemas.auth import (
     TokenOut,
     password_of,
 )
-from app.schemas.errors import NOT_FOUND_RESPONSE, UNAUTHORIZED_RESPONSE
+from app.schemas.errors import NOT_FOUND_RESPONSE, REAUTH_BUSY_RESPONSE, UNAUTHORIZED_RESPONSE
 from app.services import auth
 from app.services.auth import IssuedTokens
 
@@ -111,7 +111,7 @@ async def logout(
 @router.post(
     "/logout-all",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=UNAUTHORIZED_RESPONSE,
+    responses={**UNAUTHORIZED_RESPONSE, **REAUTH_BUSY_RESPONSE},
     summary="End every session of the current user, on every device (needs your password)",
 )
 async def logout_all(

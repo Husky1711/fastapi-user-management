@@ -86,7 +86,7 @@ app/
     deps.py               # get_db, get_current_user, get_current_org, require_permission, client_info
     errors.py             # AppError hierarchy + RFC 9457 problem+json handlers
     logging.py            # structured JSON logging to stdout; request id context
-    middleware.py         # request id, security headers, access log; error boundary (500s)
+    middleware.py         # request id, security headers, access log; error boundary (500s); body-size limit (413)
     pagination.py         # Page[T], limit/offset params
     permissions.py        # permission catalogue and system roles (seeded by a migration)
     emails.py             # email address syntax rules
@@ -277,11 +277,14 @@ Mapping from the legacy roles: `super_admin` → platform admin, organization ad
 - **Reuse detection**: each rotation stays in the same `family_id`. If an already-rotated
   refresh token is presented, the whole family is revoked (it was stolen).
 - **Lockout**: after N failed logins (default 5) the account is locked for M minutes
-  (default 15), with an audit entry. It applies to anonymous logins only.
+  (default 15), with an audit entry. It applies to anonymous logins only. Unknown emails
+  still run a dummy Argon2 verify so response time does not reveal which emails exist.
 - **Re-entering the password** (password change, ending other sessions, logout-all) uses a
-  per-session budget (default 3) reserved under the user lock before Argon2 runs; using it
-  up with wrong passwords ends that session (ADR-0012). Unknown emails still run a dummy Argon2 verify so
-  response time does not reveal which emails exist.
+  per-session budget (default 3). Each check reserves a slot under the user lock before
+  Argon2 runs; recorded wrong passwords that use up the budget end that session, while a
+  full budget held by checks still running answers 409 `auth.reauth_busy`; a check that
+  never reports back counts as wrong after `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS`
+  (ADR-0012).
 - **Session strategies** (`allow_multiple`, `replace_all`, `limit_sessions`, …) are a
   config setting, not a query parameter clients can choose.
 
@@ -295,7 +298,7 @@ Mapping from the legacy roles: `super_admin` → platform admin, organization ad
   `code` is a stable machine string such as `auth.invalid_credentials`.
 - Lists use `?limit=&offset=` (max `limit` 100) and return `{"items", "total", "limit", "offset"}`.
 - Status codes: 401 not authenticated, 403 authenticated but not allowed, 404 not found or not
-  visible, 409 conflict, 422 validation, 429 rate limited.
+  visible, 409 conflict, 413 body too large, 422 validation, 429 rate limited.
 - Rate-limit headers on every limited response: `RateLimit-Limit`, `RateLimit-Remaining`,
   `RateLimit-Reset`, and `Retry-After` on 429.
 
@@ -304,6 +307,7 @@ Mapping from the legacy roles: `super_admin` → platform admin, organization ad
 | Concern | Approach |
 | --- | --- |
 | Rate limiting | GCRA in a single Redis Lua script (atomic, O(1) memory per key, one round trip). Fails **closed** for auth endpoints, **open** elsewhere (configurable). |
+| Request size | `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_BODY_BYTES` (default 64 KiB) with 413 `request.too_large`: a declared `Content-Length` without reading, a chunked body once the limit is passed. |
 | Client IP | From `X-Forwarded-For` only when the proxy is trusted (`FORWARDED_ALLOW_IPS`). |
 | Logging | JSON to stdout, one line per request with `request_id`, user id, org id, status, duration. Never log passwords, tokens or full emails at INFO. |
 | Metrics | Prometheus `/metrics`: request count/latency by route, login success/failure, rate-limit hits. |

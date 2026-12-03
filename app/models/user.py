@@ -87,7 +87,9 @@ class UserSession(UUIDPrimaryKey, Timestamps, Base):
             "(revoked_at IS NULL) = (revoked_reason IS NULL)", name="revoked_reason_set"
         ),
         CheckConstraint("family_started_at <= created_at", name="family_started_first"),
-        CheckConstraint("reauth_attempts >= 0", name="reauth_attempts_not_negative"),
+        CheckConstraint(
+            "reauth_failures >= 0 AND reauth_pending >= 0", name="reauth_counters_not_negative"
+        ),
         # Full index (not partial): deleting a user must also find revoked sessions.
         Index("ix_sessions_user_id", "user_id"),
         # At most one usable token per family: two concurrent refreshes can't both succeed.
@@ -113,9 +115,12 @@ class UserSession(UUIDPrimaryKey, Timestamps, Base):
     last_used_at: Mapped[datetime | None]
     ip: Mapped[str | None] = mapped_column(IPAddress)
     user_agent: Mapped[str | None] = mapped_column(Text)
-    # Password re-entries (ending other sessions, password change) taken since the last
-    # success. Reserved before Argon2 runs, so parallel guesses can't exceed the budget.
-    reauth_attempts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # Password re-entries in this session (ending other sessions, password change), ADR-0012:
+    # wrong ones recorded since the last success, and ones still being checked (reserved
+    # before Argon2 runs, so parallel guesses can't exceed the budget).
+    reauth_failures: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    reauth_pending: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    reauth_reserved_at: Mapped[datetime | None]
 
 
 class OneTimeToken(UUIDPrimaryKey, Base):

@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import DatabaseSettings
-from app.models import AuditLog, User
+from app.models import AuditLog, User, UserSession
 
 # Read at import time: the autouse fixture in conftest clears app settings from the environment.
 SERVICE_DATABASE_URL = os.getenv("DATABASE__URL", "")
@@ -64,3 +64,20 @@ async def committed_user(engine: AsyncEngine, password_hash: str) -> AsyncIterat
             user_id = found.scalar_one()
             await session.execute(delete(AuditLog).where(AuditLog.actor_user_id == user_id))
             await session.execute(delete(User).where(User.id == user_id))
+
+
+async def reauth_counters(
+    session: AsyncSession, email: str, *, live_only: bool = True
+) -> list[tuple[int, int]]:
+    """(recorded wrong re-entries, checks still running) of the user's sessions, oldest
+    first, read fresh from the database (ADR-0012)."""
+    session.expunge_all()
+    statement = (
+        select(UserSession.reauth_failures, UserSession.reauth_pending)
+        .join(User, User.id == UserSession.user_id)
+        .where(User.email == email)
+        .order_by(UserSession.created_at, UserSession.id)
+    )
+    if live_only:
+        statement = statement.where(UserSession.revoked_at.is_(None))
+    return [(row[0], row[1]) for row in await session.execute(statement)]

@@ -9,7 +9,7 @@ from app.core import clock
 from app.core.deps import AppSettings, Authenticated, Client, DbSession
 from app.core.pagination import Page, PaginationParams
 from app.schemas.auth import ReauthIn, password_of
-from app.schemas.errors import NOT_FOUND_RESPONSE, UNAUTHORIZED_RESPONSE
+from app.schemas.errors import NOT_FOUND_RESPONSE, REAUTH_BUSY_RESPONSE, UNAUTHORIZED_RESPONSE
 from app.schemas.me import MeOut, PasswordChangeIn, SessionOut
 from app.services import me
 
@@ -35,7 +35,7 @@ async def sessions(
 @router.post(
     "/sessions/{session_id}/revoke",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=NOT_FOUND_RESPONSE,
+    responses={**NOT_FOUND_RESPONSE, **REAUTH_BUSY_RESPONSE},
     summary="Sign out one device (another device needs your current password)",
 )
 async def end_session(
@@ -60,6 +60,7 @@ async def end_session(
 @router.post(
     "/sessions/revoke-others",
     status_code=status.HTTP_204_NO_CONTENT,
+    responses=REAUTH_BUSY_RESPONSE,
     summary="Sign out every other device (needs your current password; this one stays)",
 )
 async def end_other_sessions(
@@ -82,6 +83,7 @@ async def end_other_sessions(
 @router.post(
     "/password",
     status_code=status.HTTP_204_NO_CONTENT,
+    responses=REAUTH_BUSY_RESPONSE,
     summary="Change your password (other devices are signed out)",
 )
 async def change_password(

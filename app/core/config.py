@@ -104,6 +104,9 @@ class AuthSettings(_Section):
     reauth_to_end_sessions: bool = True
     # Wrong password re-entries allowed per session before that session is ended (ADR-0012).
     reauth_max_failures: int = Field(default=3, ge=1, le=10)
+    # A reserved password check that hasn't reported back after this long (the request was
+    # cancelled or the process died) counts as a wrong password (ADR-0012).
+    reauth_pending_timeout_seconds: int = Field(default=120, ge=30, le=900)
     lockout_threshold: int = Field(default=5, ge=3, le=20)
     lockout_minutes: int = Field(default=15, ge=1, le=1440)
     session_strategy: SessionStrategy = SessionStrategy.ALLOW_MULTIPLE

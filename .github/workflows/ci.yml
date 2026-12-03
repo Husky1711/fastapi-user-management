@@ -286,6 +286,16 @@ jobs:
           test "$(post /auth/refresh "{\"refresh_token\":\"$stolen_refresh\"}")" = 401
           # ...and the owner is not locked out: the account still logs in with its password.
           login
+      - name: "3.9-08 Oversized bodies get 413 on the real server (declared and chunked)"
+        run: |
+          api=http://localhost:8000/api/v1
+          head -c 70000 /dev/zero | tr '\0' 'x' > big.txt
+          code=$(curl -s -o body.json -w '%{http_code}' -X POST $api/auth/login \
+            -H 'Content-Type: application/json' --data-binary @big.txt)
+          test "$code" = 413 && test "$(jq -r .code body.json)" = request.too_large
+          code=$(curl -s -o body.json -w '%{http_code}' -X POST $api/auth/login \
+            -H 'Content-Type: application/json' -H 'Transfer-Encoding: chunked' --data-binary @big.txt)
+          test "$code" = 413 && test "$(jq -r .code body.json)" = request.too_large
       - name: "1.6-02 Container runs as a non-root user"
         run: |
           uid=$(docker compose exec -T app id -u)

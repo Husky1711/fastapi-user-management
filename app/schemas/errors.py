@@ -60,6 +60,7 @@ COMMON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 # Documented on every versioned API route, which may take input.
 API_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     **COMMON_ERROR_RESPONSES,
+    413: _problem(ProblemOut, "Request body over `REQUEST__MAX_BODY_BYTES` (`request.too_large`)"),
     422: _problem(ValidationProblemOut, "The request body or parameters are invalid"),
 }
 
@@ -67,6 +68,13 @@ API_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 # Per-route additions (merged with API_ERROR_RESPONSES by the router).
 UNAUTHORIZED_RESPONSE: dict[int | str, dict[str, Any]] = {
     401: _problem(ProblemOut, "Not authenticated, or credentials / token not accepted"),
+}
+# Routes that ask for the current password again (ADR-0012).
+REAUTH_BUSY_RESPONSE: dict[int | str, dict[str, Any]] = {
+    409: _problem(
+        ProblemOut,
+        "Another password check for this session is still running (`auth.reauth_busy`)",
+    ),
 }
 NOT_FOUND_RESPONSE: dict[int | str, dict[str, Any]] = {
     404: _problem(ProblemOut, "Not found (or not visible to you)"),

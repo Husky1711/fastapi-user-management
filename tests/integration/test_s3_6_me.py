@@ -13,7 +13,7 @@ from app.core.config import AuthSettings
 from app.models import AuditLog, RevokeReason, User, UserSession
 from app.repositories import SessionRepository
 from tests.api import api_client
-from tests.db import SERVICES
+from tests.db import SERVICES, reauth_counters
 
 pytestmark = SERVICES
 SIGNUP, LOGIN, REFRESH = "/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/refresh"
@@ -195,10 +195,7 @@ async def test_s3_6_07_wrong_current_password_uses_the_sessions_budget(
     db.expunge_all()
     user = (await db.execute(select(User).where(User.email == email))).scalar_one()
     assert user.failed_login_count == 0
-    attempts = await db.execute(
-        select(UserSession.reauth_attempts).where(UserSession.user_id == user.id)
-    )
-    assert list(attempts.scalars()) == [1]
+    assert await reauth_counters(db, email) == [(1, 0)]  # one failure, no check running
 
 
 @pytest.mark.parametrize(
@@ -316,7 +313,7 @@ async def test_s3_6_16_ending_the_same_session_twice_is_404_the_second_time(
     db: AsyncSession, db_connection: AsyncConnection
 ) -> None:
     async with api_client(db_connection) as http:
-        _, (_phone, laptop) = await _account(http, devices=2)
+        email, (_phone, laptop) = await _account(http, devices=2)
         listing = (await http.get("/api/v1/me/sessions", headers=_bearer(laptop))).json()
         phone_id = next(s["id"] for s in listing["items"] if not s["current"])
         first = await _end(http, laptop, phone_id)
@@ -325,22 +322,21 @@ async def test_s3_6_16_ending_the_same_session_twice_is_404_the_second_time(
     assert second.json()["code"] == "session.not_found"
     ended = await db.execute(select(AuditLog).where(AuditLog.action == "auth.session_ended"))
     assert len(ended.scalars().all()) == 1
-    db.expunge_all()
-    budgets = await db.execute(
-        select(UserSession.reauth_attempts).where(UserSession.revoked_at.is_(None))
-    )
-    assert list(budgets.scalars()) == [0]  # the right password restored it, 404 or not
+    # The right password released both slots and cleared failures, 404 or not.
+    assert await reauth_counters(db, email) == [(0, 0)]
 
 
-async def test_s3_6_21_typos_and_a_double_clicked_end_device_keep_the_owner_signed_in(
-    db_connection: AsyncConnection,
+async def test_s3_6_21_typos_then_right_password_404_clicks_keep_the_owner_signed_in(
+    db: AsyncSession, db_connection: AsyncConnection
 ) -> None:
-    """Review round 6, H1: the owner's real flow. Two typos, then the right password on a
-    double-clicked "sign out that device": the second click is 404, and the owner stays."""
+    """Review round 6, H1, ordered so it fails without that fix (round 7, M1): the phone is
+    already signed out; two typos, then two clicks with the right password that are 404,
+    then a third typo. The 404 clicks must clear the typos, so the owner stays signed in."""
     async with api_client(db_connection) as http:
-        _, (phone, laptop) = await _account(http, devices=2)
+        email, (phone, laptop) = await _account(http, devices=2)
         phone_id = await _session_id(http, phone)
         path = f"/api/v1/me/sessions/{phone_id}/revoke"
+        assert (await _end(http, laptop, phone_id)).status_code == 204
         for typo in ("Typo-Number-0001", "Typo-Number-0002"):
             await http.post(path, json={"current_password": typo}, headers=_bearer(laptop))
         clicks = [await _end(http, laptop, phone_id) for _ in range(2)]
@@ -348,8 +344,10 @@ async def test_s3_6_21_typos_and_a_double_clicked_end_device_keep_the_owner_sign
             path, json={"current_password": "Typo-Number-0003"}, headers=_bearer(laptop)
         )
         still_in = await http.get("/api/v1/me", headers=_bearer(laptop))
-    assert [c.status_code for c in clicks] == [204, 404]
-    assert (third_typo.status_code, still_in.status_code) == (401, 200)
+    assert [c.status_code for c in clicks] == [404, 404]
+    assert (third_typo.status_code, third_typo.json()["code"]) == (401, "auth.invalid_credentials")
+    assert still_in.status_code == 200
+    assert await reauth_counters(db, email) == [(1, 0)]
 
 
 @pytest.mark.parametrize("action", ["end_other_device", "revoke_others", "logout_all"])
@@ -421,13 +419,8 @@ async def test_s3_6_19_the_reentry_body_is_validated(
             "/api/v1/me/sessions/revoke-others", json=body, headers=_bearer(tokens)
         )
     assert (response.status_code, response.json()["code"]) == (422, code)
-    db.expunge_all()
-    attempts = await db.execute(
-        select(UserSession.reauth_attempts)
-        .join(User, User.id == UserSession.user_id)
-        .where(User.email == email)
-    )
-    assert set(attempts.scalars()) == {0}  # nothing verified, nothing counted
+    # Nothing verified, nothing counted or reserved.
+    assert set(await reauth_counters(db, email)) == {(0, 0)}
 
 
 async def test_s3_6_20_a_locked_account_can_still_end_a_thiefs_sessions(

@@ -41,7 +41,12 @@ make help                # all commands
 - By default a session ends after 30 minutes without a refresh, or 12 hours after login
   (ASVS level 2). Ending another device's session, "sign out other devices" and logout-all
   need the current password (`{"current_password": "..."}`). Three wrong passwords in a row
-  on these screens end that session; the user logs in again.
+  on these screens end that session; the user logs in again. If the same session sends
+  another password check while earlier ones are still running and would use up those three,
+  the answer is 409 `auth.reauth_busy`: wait for the first request, then retry (disable the
+  button while one is in flight).
+- Request bodies over 64 KiB (`REQUEST__MAX_BODY_BYTES`) are refused with 413
+  `request.too_large`.
 
 ## Documentation
 

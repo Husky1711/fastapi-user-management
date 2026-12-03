@@ -106,6 +106,9 @@ class ErrorBoundaryMiddleware:
             await internal_error_response()(scope, receive, send)
 
 
+# ASCII digits only: `str.isdigit` also accepts "²", which `int` rejects. A header that
+# isn't a plain number falls through to counting the bytes actually received.
+_DIGITS = re.compile(r"[0-9]+")
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
@@ -126,7 +129,7 @@ class BodySizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
         declared = Headers(scope=scope).get("content-length")
-        if declared is not None and declared.isdigit() and int(declared) > self.max_bytes:
+        if declared is not None and _DIGITS.fullmatch(declared) and int(declared) > self.max_bytes:
             await _too_large()(scope, receive, send)
             return
         messages: list[Message] = []

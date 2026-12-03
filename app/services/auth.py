@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.client import ClientInfo
 from app.core.config import AuthSettings, JwtSettings, SessionStrategy, Settings
 from app.core.emails import InvalidEmail, normalize_email
-from app.core.errors import Unauthorized, Unprocessable
+from app.core.errors import Conflict, Unauthorized, Unprocessable
 from app.core.security import (
     InvalidToken,
     check_password_rules,
@@ -27,6 +27,7 @@ from app.core.security import (
 from app.infra.database import end_read, is_unique_violation, transaction
 from app.models import RevokeReason, User, UserSession, UserStatus
 from app.repositories import SessionRepository, UserRepository
+from app.repositories.sessions import ReauthCounters, ReauthOutcome
 from app.services import audit
 
 
@@ -260,7 +261,7 @@ def _add_refresh_token(
     family_started_at: datetime,
     now: datetime,
     client: ClientInfo,
-    reauth_attempts: int = 0,
+    reauth: ReauthCounters | None = None,
 ) -> IssuedTokens:
     """Store the next refresh token of a family and issue both tokens. Both tokens' lives
     are capped by the family's maximum age; the re-entry budget carries over a rotation."""
@@ -282,7 +283,9 @@ def _add_refresh_token(
             last_used_at=now,
             ip=client.ip,
             user_agent=client.user_agent,
-            reauth_attempts=reauth_attempts,
+            reauth_failures=reauth.failures if reauth else 0,
+            reauth_pending=reauth.pending if reauth else 0,
+            reauth_reserved_at=reauth.reserved_at if reauth else None,
         )
     )
     access, claims = issue_access_token(
@@ -364,7 +367,7 @@ async def _rotate(
         row.family_started_at,
         now,
         client,
-        reauth_attempts=row.reauth_attempts,
+        reauth=ReauthCounters(row.reauth_failures, row.reauth_pending, row.reauth_reserved_at),
     )
 
 
@@ -378,7 +381,13 @@ REAUTH_FAILED = "auth.reauth_failed"
 REAUTH_REFUSED = "auth.reauth_refused"
 
 
-Refusal = InvalidCredentials | InvalidToken
+class ReauthBusy(Conflict):
+    default_code = "auth.reauth_busy"
+    default_detail = "Another password check for this session is still running. Try again."
+
+
+Refusal = InvalidCredentials | InvalidToken | ReauthBusy
+REAUTH_BUSY = "auth.reauth_busy"
 
 
 async def verify_current_password(
@@ -392,13 +401,14 @@ async def verify_current_password(
     failed_action: str = REAUTH_FAILED,
     refused_action: str = REAUTH_REFUSED,
 ) -> str:
-    """Re-authentication of a signed-in user (ADR-0012). Each session has a budget of
-    `AUTH__REAUTH_MAX_FAILURES` re-entries, reserved under the user lock *before* Argon2
-    runs, so parallel guesses can't exceed it; using it up with wrong passwords ends the
-    session (the thief's, not the owner's account). The account lockout is for anonymous
-    logins and doesn't apply here, so it can't be used to block the owner's remedies.
+    """Re-authentication of a signed-in user (ADR-0012). Each session may have at most
+    `AUTH__REAUTH_MAX_FAILURES` wrong re-entries recorded plus checks still running; a check
+    reserves its slot under the user lock *before* Argon2 runs, so parallel guesses can't
+    exceed the budget. Recorded wrong passwords that use up the budget end the session (the
+    thief's, never the owner's account); a full budget with checks still running answers
+    409 `auth.reauth_busy` instead. The account lockout is for anonymous logins only.
     Returns the stored hash that was verified: the caller re-checks it under the user lock
-    with `lock_and_recheck` before writing."""
+    with `lock_and_recheck` before writing (which also releases the slot)."""
     if not password:
         raise CurrentPasswordRequired
     stored_hash = current.user.password_hash
@@ -420,30 +430,52 @@ async def _reserve_reauth(
     now: datetime,
     refused_action: str,
 ) -> Refusal | None:
-    sessions = SessionRepository(session)
     async with transaction(session):
         user = await lock_user(session, current.user.id)
         refusal: Refusal | None = InvalidCredentials()
         if user is not None and is_active(user):
-            taken = await sessions.take_reauth_attempt(
-                user_id=user.id,
-                family_id=current.session_id,
-                now=now,
-                limit=policy.reauth_max_failures,
-            )
-            refusal = InvalidToken() if taken is None else None
-            if taken is None:  # ended already, or its budget is used up: then end it now
-                await _end_for_reauth_failures(session, user.id, current.session_id, client, now)
+            refusal = await _take_slot(session, policy, user.id, current.session_id, client, now)
         if refusal is not None:
             actor = user.id if user is not None else None
-            audit.record(session, action=refused_action, client=client, actor_user_id=actor)
+            action = REAUTH_BUSY if isinstance(refusal, ReauthBusy) else refused_action
+            audit.record(session, action=action, client=client, actor_user_id=actor)
     return refusal
+
+
+async def _take_slot(
+    session: AsyncSession,
+    policy: AuthSettings,
+    user_id: UUID,
+    family_id: UUID,
+    client: ClientInfo,
+    now: datetime,
+) -> Refusal | None:
+    """Under the user lock: reserve one re-entry for the session, or say why not."""
+    sessions = SessionRepository(session)
+    counters = await sessions.reauth_counters(user_id=user_id, family_id=family_id, now=now)
+    if counters is None:
+        return InvalidToken()  # the session is over (ended or expired): nothing to end
+    failures, pending = counters.failures, counters.pending
+    stale = counters.reserved_at is None or now - counters.reserved_at >= timedelta(
+        seconds=policy.reauth_pending_timeout_seconds
+    )
+    if pending and stale:  # checks that never reported back (cancelled, crashed): failed
+        failures, pending = failures + pending, 0
+    if failures >= policy.reauth_max_failures:
+        await _end_for_reauth_failures(session, user_id, family_id, client, now)
+        return InvalidToken()
+    if failures + pending >= policy.reauth_max_failures:
+        return ReauthBusy()  # the last slots are taken by checks still running
+    await sessions.reserve_reauth(
+        user_id=user_id, family_id=family_id, now=now, failures=failures, pending=pending
+    )
+    return None
 
 
 async def _end_for_reauth_failures(
     session: AsyncSession, user_id: UUID, family_id: UUID, client: ClientInfo, now: datetime
 ) -> None:
-    """End a session whose re-entry budget is used up (a no-op if it already ended)."""
+    """End a session whose re-entry budget is used up by wrong passwords."""
     ended = await SessionRepository(session).revoke_family(
         user_id=user_id, family_id=family_id, reason=RevokeReason.REAUTH_FAILED, now=now
     )
@@ -465,21 +497,24 @@ async def _reauth_failed(
     now: datetime,
     failed_action: str,
 ) -> None:
-    """A wrong password re-entered: audited; the budget used up ends this session."""
-    sessions = SessionRepository(session)
+    """A wrong password re-entered: recorded and audited; once the recorded failures use up
+    the budget, this session ends."""
     async with transaction(session):
         user = await lock_user(session, current.user.id)
         if user is None:
             return
-        row = await sessions.active_in_family(
-            user_id=user.id, family_id=current.session_id, now=now
+        counters = await SessionRepository(session).release_reauth(
+            user_id=user.id, family_id=current.session_id, now=now, outcome=ReauthOutcome.WRONG
         )
-        attempts = row.reauth_attempts if row is not None else None
-        details = {"attempts": attempts}
+        failures = counters.failures if counters is not None else None
         audit.record(
-            session, action=failed_action, client=client, actor_user_id=user.id, details=details
+            session,
+            action=failed_action,
+            client=client,
+            actor_user_id=user.id,
+            details={"failures": failures},
         )
-        if attempts is not None and attempts >= policy.reauth_max_failures:
+        if failures is not None and failures >= policy.reauth_max_failures:
             await _end_for_reauth_failures(session, user.id, current.session_id, client, now)
 
 
@@ -488,17 +523,22 @@ async def lock_and_recheck(
 ) -> tuple[User | None, Refusal | None]:
     """Take the user lock; if a password was re-entered (`verified_hash`), re-check under
     it what may have changed while Argon2 ran: the account still active, the password still
-    the one verified, the caller's session still live. On success the session's re-entry
-    budget is restored. Call inside the write's `transaction`."""
+    the one verified, the caller's session still live. The reserved slot is released either
+    way; on success the recorded failures are cleared. Call inside the write's
+    `transaction`."""
     user = await lock_user(session, current.user.id)
     if verified_hash is None:
         return user, None
-    if user is None or not is_active(user) or user.password_hash != verified_hash:
-        return user, InvalidCredentials()
-    live = await SessionRepository(session).reset_reauth_attempts(
-        user_id=user.id, family_id=current.session_id, now=now
+    unchanged = user is not None and is_active(user) and user.password_hash == verified_hash
+    counters = await SessionRepository(session).release_reauth(
+        user_id=current.user.id,
+        family_id=current.session_id,
+        now=now,
+        outcome=ReauthOutcome.RIGHT if unchanged else ReauthOutcome.REFUSED,
     )
-    return user, None if live else InvalidToken()
+    if not unchanged:
+        return user, InvalidCredentials()
+    return user, None if counters is not None else InvalidToken()
 
 
 async def logout(

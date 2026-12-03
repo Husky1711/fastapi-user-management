@@ -1,7 +1,8 @@
 # 0012. Re-entering the password uses a per-session budget, not the account lockout
 
 - Status: Accepted (replaces the lockout consequence of [ADR-0011](0011-asvs-level-2-session-defaults.md))
-- Date: 2026-11-28
+- Date: 2026-11-28; amended 2026-12-04 (review round 7: checks still running are counted
+  apart from recorded failures)
 
 ## Context
 
@@ -18,18 +19,31 @@ account was locked. Step 3 review round 5 found two problems:
 
 ## Decision
 
-1. **Each session has a re-entry budget** (`AUTH__REAUTH_MAX_FAILURES`, default 3). A
-   re-entry first *reserves* one attempt: one atomic `UPDATE` on the session row, under the
-   user lock, that fails when the budget is used up or the session is no longer live. Only
-   then does Argon2 run. Parallel requests can't exceed the budget, because the reservation
-   happens before the slow check, not after it.
-2. **A wrong password keeps its reservation; when the budget is used up, that session ends**
-   (`revoked_reason = reauth_failed`, audited). The thief's access and refresh tokens die
-   with it. A right password restores the budget.
-3. **Every write after a re-entry re-checks under the user lock** (`lock_and_recheck`): the
+1. **Each session has a re-entry budget** (`AUTH__REAUTH_MAX_FAILURES`, default 3). The
+   session row keeps two counters: `reauth_failures` (wrong passwords recorded since the
+   last right one) and `reauth_pending` (checks still running), plus `reauth_reserved_at`.
+   A re-entry first *reserves* a slot under the user lock: `pending + 1`, allowed only while
+   `failures + pending` is below the budget. Only then does Argon2 run. Parallel requests
+   can't exceed the budget, because the reservation happens before the slow check.
+2. **Recorded wrong passwords that use up the budget end the session**
+   (`revoked_reason = reauth_failed`, audited); the thief's access and refresh tokens die
+   with it. Each check frees its slot when it reports back: a wrong password adds a
+   failure, a right one clears them (also when the write then finds nothing to do), and a
+   write refused by the re-check only frees the slot.
+3. **A full budget with checks still running is "busy", not a failure.** The reservation
+   answers 409 `auth.reauth_busy` (audited) and the session stays. This is the owner's
+   double-click: two typos, then the right password sent twice at once must not sign the
+   owner out (round 7, H1). Once the running checks report back, a retry gets an answer.
+4. **A check that never reports back counts as a failure after a timeout**
+   (`AUTH__REAUTH_PENDING_TIMEOUT_SECONDS`, default 120, range 30–900). If the newest
+   reservation is that old, every slot still pending is counted as a wrong password at the
+   next reservation, which ends the session if that uses up the budget. A cancelled request
+   or a database failure can therefore never leave a thief an extra guess, only delay the
+   end by the timeout.
+5. **Every write after a re-entry re-checks under the user lock** (`lock_and_recheck`): the
    account is still active, the password is still the one verified, and the caller's
    session is still live. Otherwise the write is refused (401) and audited.
-4. **The account lockout is for anonymous logins only.** Re-entries don't count toward it
+6. **The account lockout is for anonymous logins only.** Re-entries don't count toward it
    and aren't refused by it, so a locked account's owner, signed in elsewhere, can still
    change the password and end the thief's sessions.
 
@@ -40,12 +54,22 @@ account was locked. Step 3 review round 5 found two problems:
   browser (for example through XSS) gets 3 guesses per owner login, and these failures
   don't add up across sessions into an account-wide signal. ROADMAP step 7 adds an alert on
   repeated `auth.session_ended_after_reauth_failures` for one account.
-- A budget that is used up always ends the session: if a failure couldn't be recorded (the
-  database failed, or the request was cancelled while Argon2 ran), the next reservation
-  finds the budget used up and ends the session then.
+- A budget used up by wrong passwords always ends the session. If a failure couldn't be
+  recorded (the database failed, or the request was cancelled while Argon2 ran), its slot
+  stays pending; after the timeout it counts as a failure and the next re-entry ends the
+  session. Until then, re-entries on that session that need the slot answer 409.
+- A burst of parallel guesses gets exactly as many checks as the budget has free slots; the
+  rest answer 409 at once, without Argon2. When the checked guesses are all wrong, the
+  session ends.
 - A right password restores the budget even when the action then finds nothing to do (a
   session already ended answers 404 after the commit).
 - A person who mistypes their password three times in a row on these screens is signed out
-  of that session and logs in again.
-- `sessions.reauth_attempts` is carried over a refresh rotation, so refreshing doesn't
-  restore the budget.
+  of that session and logs in again. Sending the right password twice at once near the
+  limit gives one success and one 409, never a sign-out.
+- A session that expired (but was not revoked) by the time of the reservation is refused
+  as over (401 `auth.invalid_token`), not ended as a re-entry failure.
+- All three columns are carried over a refresh rotation, so refreshing neither restores the
+  budget nor loses a reservation; a check that reports back after the rotation updates the
+  new row (same family).
+- Clients should treat 409 `auth.reauth_busy` as "wait for the first request and retry",
+  and disable the button while a re-entry is in flight.

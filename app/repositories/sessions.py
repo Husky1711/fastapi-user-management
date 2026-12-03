@@ -1,11 +1,14 @@
 """Refresh-token sessions. Every query is scoped by the owning user (sessions are not tenant
 data), so one user can never read or revoke another user's sessions."""
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, CursorResult, select, update
+from sqlalchemy import ColumnElement, CursorResult, func, select, update
 
 from app.core.pagination import PaginationParams
 from app.models import RevokeReason, UserSession
@@ -14,6 +17,19 @@ from app.repositories.base import Repository, Slice
 
 def _active(now: datetime) -> ColumnElement[bool]:
     return (UserSession.revoked_at.is_(None)) & (UserSession.expires_at > now)
+
+
+class ReauthOutcome(Enum):
+    WRONG = "wrong"  # wrong password: one more recorded failure
+    RIGHT = "right"  # right password: failures cleared
+    REFUSED = "refused"  # the write was refused after the check: only the slot is freed
+
+
+@dataclass(frozen=True, slots=True)
+class ReauthCounters:
+    failures: int
+    pending: int
+    reserved_at: datetime | None
 
 
 class SessionRepository(Repository):
@@ -28,8 +44,9 @@ class SessionRepository(Repository):
             "revoke_all",
             "revoke_same_device",
             "oldest_active_families",
-            "take_reauth_attempt",
-            "reset_reauth_attempts",
+            "reauth_counters",
+            "reserve_reauth",
+            "release_reauth",
         }
     )
 
@@ -102,36 +119,59 @@ class SessionRepository(Repository):
             reason, now, UserSession.user_id == user_id, UserSession.user_agent == user_agent
         )
 
-    async def take_reauth_attempt(
-        self, *, user_id: UUID, family_id: UUID, now: datetime, limit: int
-    ) -> int | None:
-        """Reserve one password re-entry for this session: the new count, or None if the
-        session is not live or its budget is used up. One atomic UPDATE."""
-        statement = (
-            update(UserSession)
-            .where(
-                UserSession.user_id == user_id,
-                UserSession.family_id == family_id,
-                _active(now),
-                UserSession.reauth_attempts < limit,
-            )
-            .values(reauth_attempts=UserSession.reauth_attempts + 1)
-            .returning(UserSession.reauth_attempts)
-            .execution_options(synchronize_session=False)
-        )
-        return (await self.session.execute(statement)).scalar_one_or_none()
+    async def reauth_counters(
+        self, *, user_id: UUID, family_id: UUID, now: datetime
+    ) -> ReauthCounters | None:
+        """The live session's re-entry counters, read fresh (None if the session is over)."""
+        statement = select(
+            UserSession.reauth_failures,
+            UserSession.reauth_pending,
+            UserSession.reauth_reserved_at,
+        ).where(UserSession.user_id == user_id, UserSession.family_id == family_id, _active(now))
+        row = (await self.session.execute(statement)).one_or_none()
+        return None if row is None else ReauthCounters(row[0], row[1], row[2])
 
-    async def reset_reauth_attempts(self, *, user_id: UUID, family_id: UUID, now: datetime) -> bool:
-        """After a successful re-entry; False if the session is no longer live."""
+    async def reserve_reauth(
+        self, *, user_id: UUID, family_id: UUID, now: datetime, failures: int, pending: int
+    ) -> None:
+        """Record a new reservation (counters already decided by the caller under the lock)."""
+        await self._set_reauth(
+            user_id,
+            family_id,
+            now,
+            {"reauth_failures": failures, "reauth_pending": pending + 1, "reauth_reserved_at": now},
+        )
+
+    async def release_reauth(
+        self, *, user_id: UUID, family_id: UUID, now: datetime, outcome: ReauthOutcome
+    ) -> ReauthCounters | None:
+        """A reserved check reported back: free its slot; a wrong password adds a failure,
+        a right one clears them. The new counters, or None if the session is over."""
+        values: dict[str, Any] = {  # Any: SQL expressions on the counters
+            "reauth_pending": func.greatest(UserSession.reauth_pending - 1, 0)
+        }
+        if outcome is ReauthOutcome.WRONG:
+            values["reauth_failures"] = UserSession.reauth_failures + 1
+        elif outcome is ReauthOutcome.RIGHT:
+            values["reauth_failures"] = 0
+        return await self._set_reauth(user_id, family_id, now, values)
+
+    async def _set_reauth(
+        self, user_id: UUID, family_id: UUID, now: datetime, values: Mapping[str, Any]
+    ) -> ReauthCounters | None:
         statement = (
             update(UserSession)
             .where(UserSession.user_id == user_id, UserSession.family_id == family_id, _active(now))
-            .values(reauth_attempts=0)
+            .values(**values)
+            .returning(
+                UserSession.reauth_failures,
+                UserSession.reauth_pending,
+                UserSession.reauth_reserved_at,
+            )
             .execution_options(synchronize_session=False)
         )
-        # Any: an UPDATE without RETURNING has no rows to type; only rowcount is read.
-        result = cast("CursorResult[Any]", await self.session.execute(statement))
-        return result.rowcount > 0
+        row = (await self.session.execute(statement)).one_or_none()
+        return None if row is None else ReauthCounters(row[0], row[1], row[2])
 
     async def _revoke(
         self, reason: RevokeReason, now: datetime, *conditions: ColumnElement[bool]

@@ -218,6 +218,8 @@ def test_s3_1_11_internationalised_addresses_are_refused(email: str) -> None:
         (AuthSettings, {"password_hash_workers": 0}),
         (AuthSettings, {"reauth_max_failures": 0}),
         (AuthSettings, {"reauth_max_failures": 11}),
+        (AuthSettings, {"reauth_pending_timeout_seconds": 29}),
+        (AuthSettings, {"reauth_pending_timeout_seconds": 901}),
         (AuthSettings, {"session_strategy": "forever"}),
     ],
 )
