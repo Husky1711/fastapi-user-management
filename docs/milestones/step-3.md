@@ -1,7 +1,7 @@
 # Milestone 3: Authentication core
 
 - PR: #5
-- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47191040032
+- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47191566350
 - Verdict: **GATE IN PROGRESS** (all sections ✅; review rounds 1–7 FAIL, fixes below; security audit re-run (run 2) done; round 8 pending)
 
 Scenario plans below were written **before** the code (process rule). Ids map to test names
@@ -16,7 +16,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.3 | Request dependencies: `client_info`, `get_current_user` | ✅ | 14 / 14 | CI run 46047567713 (3.3-09 also on the real stack in 3.6-12); 3.3-14 in run 46080870382 |
 | 3.4 | Signup and login: lockout, rehash, session strategies | ✅ | 24 / 25 | CI run 46049595954; 3.4-17 in run 46051473324; 3.4-20/21 in run 46079219114; 3.4-22/23 in run 46080870382; 3.4-24 is a pinned known gap (step 6); 3.4-25 failing first in run 47181716640, passing in 47182215046 |
 | 3.5 | Refresh rotation, reuse detection, logout, logout-all | ✅ | 19 / 19 | CI run 46050265813; 3.5-13 in run 46051473324; 3.5-15 in run 46079219114; 3.5-16 in run 46080870382; 3.5-17..19 in run 46082036988 |
-| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 23 / 23 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515; 3.6-22 in run 47191040032; 3.6-23 in run RUNID |
+| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 23 / 23 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515; 3.6-22 in run 47191040032; 3.6-23 in run 47191566350 |
 | 3.7 | Carried from step 1: 499 on client disconnect, broader log redaction | ✅ | 9 / 9 | CI run 46052631869; 3.7-09 in run 46080870382 |
 | 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 22 / 22 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297; 3.8-18..20 in run 47185925515; 3.8-18/19 reworked and 3.8-21/22 in run 47191040032 |
 | 3.9 | Request body limit (security audit run 2) | ✅ | 10 / 10 | Failing first in run 47181716640; passing in 47182215046; 3.9-04 in run 47182762724; 3.9-06..09 in run 47185925515; 3.9-10 in run 47191040032 |
