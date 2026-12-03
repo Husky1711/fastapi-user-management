@@ -233,6 +233,7 @@ missing CRUD.
 - [ ] Every admin action audited with actor, target, IP
 - [ ] Re-test a user hard-deleted between a login's read and its lock (3.8-09) once admin deletion exists (from step 3 review round 2, M3)
 - [ ] Audit or count failed logins for unknown emails, with the email masked, so credential stuffing is visible (from step 3 review round 2, L12)
+- [ ] Alert (audit summary or event) when one account repeatedly has sessions ended after failed password re-entries (`auth.session_ended_after_reauth_failures`): a sign of stolen tokens (from step 3 review round 6, L6)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
 

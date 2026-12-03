@@ -35,9 +35,16 @@ account was locked. Step 3 review round 5 found two problems:
 
 ## Consequences
 
-- A stolen access or refresh token buys at most 3 password guesses before its session ends;
-  stealing more sessions needs more logins, which the login lockout and step 4's rate
-  limits cover.
+- A stolen access or refresh token buys at most 3 password guesses before its session ends.
+  Each further session gives another 3: a thief who can keep taking tokens from the owner's
+  browser (for example through XSS) gets 3 guesses per owner login, and these failures
+  don't add up across sessions into an account-wide signal. ROADMAP step 7 adds an alert on
+  repeated `auth.session_ended_after_reauth_failures` for one account.
+- A budget that is used up always ends the session: if a failure couldn't be recorded (the
+  database failed, or the request was cancelled while Argon2 ran), the next reservation
+  finds the budget used up and ends the session then.
+- A right password restores the budget even when the action then finds nothing to do (a
+  session already ended answers 404 after the commit).
 - A person who mistypes their password three times in a row on these screens is signed out
   of that session and logs in again.
 - `sessions.reauth_attempts` is carried over a refresh rotation, so refreshing doesn't

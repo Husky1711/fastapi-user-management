@@ -190,8 +190,8 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.6-14 | C1, C4 | (added, review round 1) Ending your own current session by id | 204; that access token and its refresh token stop working at once; the other device stays | test | ✅ |
 | — | C7 | Covered by 3.5-05 (session races) | | | |
 | 3.6-15 | C9, C10 | (added, review round 2) The database fails inside the password-change write | Generic 500; the whole change rolled back: old password and other devices still work | test | ✅ |
-| 3.6-16 | C8 | (added, review round 2) Ending the same session twice | 204, then 404 `session.not_found`; one audit entry | test | ✅ |
-| 3.6-17 | C4, C6, C11 | (added, review round 4) Ending another device, revoke-others and logout-all with a stolen access token: no password, wrong password, right password | 422 `auth.current_password_required`; 401 `auth.invalid_credentials` (counted toward the lockout, audited `auth.reauth_failed`; the other device still works); 204 and the other device is signed out. Logout-all also on the real stack (3.8-10) | test, 3 variants; CI step (Compose) | ✅ |
+| 3.6-16 | C8, C10 | (added, review round 2; budget check in round 6) Ending the same session twice | 204, then 404 `session.not_found`; one audit entry; the caller's re-entry budget back at 0 (the right password restored it although the second call found nothing) | test | ✅ |
+| 3.6-17 | C4, C6, C11 | (added, review round 4) Ending another device, revoke-others and logout-all with a stolen access token: no password, wrong password, right password | 422 `auth.current_password_required`; 401 `auth.invalid_credentials` (counted against this session's re-entry budget, not the account lockout, since ADR-0012; audited `auth.reauth_failed`; the other device still works); 204 and the other device is signed out. Logout-all also on the real stack (3.8-10) | test, 3 variants; CI step (Compose) | ✅ |
 | 3.6-18 | C1 | (added, review round 4) Ending this session by id; and with `AUTH__REAUTH_TO_END_SESSIONS=false`, ending another device, revoke-others and logout-all | All 204 without a password | test | ✅ |
 | 3.6-19 | C2, C3 | (added, review round 5, L2) Re-entry body: `""`, `null`, missing, an extra field, 1025 characters | 422 `auth.current_password_required` for the first three; 422 `request.validation_failed` for the last two; nothing verified or counted | test, 5 variants | ✅ |
 | 3.6-20 | C6 | (added, review round 5, M1) Anonymous wrong logins lock the account; the owner, signed in, ends the other sessions with the right password | Login refused (locked), but revoke-others 204 and the thief's session is gone | test | ✅ |
@@ -216,7 +216,8 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 The audit (gate check 6) proposed four candidates; the first tests here were pushed **before**
 the fix and failed (run 46055289113), then passed with it (run 46055748820). Review round 1
 added 3.8-06 to 3.8-10 and the extra variants of 3.8-01 (run 46079219114). Each id is one test
-function `test_s3_8_<nn>_...`; variants are its parameters.
+function `test_s3_8_<nn>_...` (variants are its parameters), except 3.8-11 (C12) and 3.8-10
+(a Compose step).
 
 | Id | Cat. | Scenario | Expected | Evidence | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -229,11 +230,12 @@ function `test_s3_8_<nn>_...`; variants are its parameters.
 | 3.8-07 | C7, C4 | (review M2) The account is disabled while a password change is hashing | Change refused (status re-checked under the lock); password unchanged | test | ✅ |
 | 3.8-08 | C7, C10 | Six concurrent logins under `replace_all` and under `limit_sessions` (limit 2) | All 200; exactly 1 / 2 active sessions remain (count-then-insert serialized by the user lock) | test (real pool), 2 variants | ✅ |
 | 3.8-09 | C9, C10 | The user row is removed while a login (right or wrong password) is verifying | 401 `auth.invalid_credentials`, never 500; right password: one `auth.login_refused` with no actor; wrong password: nothing audited (no row to count) | test, 2 variants | ✅ |
-| 3.8-10 | C11 | Real stack: logout-all without the password is 422, with it 204, and it ends a session refreshed with a stolen token (no active row left in the database); then a stolen access token guesses 5 times and the right password is refused (account locked) | As stated | CI step (Compose) | ✅ |
+| 3.8-10 | C11 | Real stack: logout-all without the password is 422, with it 204, and it ends a session refreshed with a stolen token (no active row left in the database); then a stolen access token guesses 3 times, the right password gets 401 `auth.invalid_token`, its refresh token is dead too, and the owner still logs in (ADR-0012) | As stated | CI step (Compose) | ✅ |
 | 3.8-11 | C12 | Earlier tests still pass (incl. refresh race 3.5-05, password change 3.6-06, lockout 3.4-08/10) | CI green | CI run | ✅ |
 | 3.8-12 | C7 | (added, review round 2; `limit_sessions` variant review round 3) A login under `replace_all`, or `limit_sessions` with a limit of 1, while a refresh is mid-rotation | The login waits for the rotation, then ends the successor too: only the new login's session remains | test (real pool) | ✅ |
 | 3.8-13 | C7, C4 | (added, review round 5, H1) A re-entry on logout-all, revoke-others or ending another device verified the old password; the owner changes it (ending that session) before the write | 401; the owner's session survives; audited `auth.reauth_refused` (variants: 3 routes) | test | ✅ |
-| 3.8-14 | C7, C10 | (added, review round 5) The account is disabled just before the attempt is reserved; the user is removed while Argon2 runs | Disabled: refused (`InvalidCredentials`) and audited before any password check; removed: 401 `auth.invalid_credentials`, never 500 | test (service level for "disabled", see F14; HTTP for "removed") | ✅ |
+| 3.8-14 | C9, C10 | (added, review round 5) The user is removed while Argon2 runs on a re-entry | 401 `auth.invalid_credentials`, never 500 | test | ✅ |
+| 3.8-15 | C7, C10 | (added, review round 5; split from 3.8-14 in round 6) The account is disabled after the request authenticated, before the attempt is reserved | Refused (`InvalidCredentials`) and audited `auth.reauth_refused`, with `verify_password` never called | test (service level, see F14) | ✅ |
 | — | C2, C3, C5 | N/A: no new input, boundary or permission; routes and schemas unchanged (input caps are 3.4-20/21) | | | |
 
 ## Failure log
@@ -486,9 +488,10 @@ timing differences as an account probe (steps 4 and 6); `hide_parameters` on the
 **Carried out of step 3**
 
 - **Definition-of-Done exception (review M5), to step 4:** the step 3 endpoints have no
-  rate-limit policy yet. Step 4 adds limits on signup, login, refresh and password change,
-  and protection against lockout used to keep an owner out (a stolen access token can lock
-  the account through wrong guesses at `/me/password`). ROADMAP step 4 lists both.
+  rate-limit policy yet. Step 4 adds limits on signup, login, refresh and every
+  password-checking route, and protection against the *anonymous login* lockout being used
+  to keep an owner from logging in. (Signed-in re-entries can no longer lock the account:
+  they use a per-session budget, ADR-0012.) ROADMAP step 4 lists both.
 - To step 6: ASVS V2.2.3 (notify after credential change), V2.5 (password reset).
 - To step 7: a hard-deleted user between read and lock (review L3) is handled (3.8-09) but
   re-tested once admin deletion exists.

@@ -25,7 +25,8 @@ them, and that choice is then the product's, made knowingly.
    session (`POST /me/sessions/{id}/revoke`), `POST /me/sessions/revoke-others` and
    `POST /auth/logout-all` take `{"current_password": ...}`. Missing: 422
    `auth.current_password_required`; wrong: 401, counted toward the lockout and audited
-   (`auth.reauth_failed`). Ending the current session (`/auth/logout`, or revoking its own id)
+   (`auth.reauth_failed`). *(Superseded by ADR-0012: a wrong password now counts against a
+   per-session budget, not the account lockout.)* Ending the current session (`/auth/logout`, or revoking its own id)
    needs no password. `AUTH__REAUTH_TO_END_SESSIONS=false` turns the check off for products
    that accept level 1. The route that ends one session changed from `DELETE` to
    `POST …/revoke`, because a body on `DELETE` has no defined meaning (RFC 9110) and is
@@ -35,7 +36,9 @@ them, and that choice is then the product's, made knowingly.
 
 - Out of the box, a user who is idle for 30 minutes, or signed in for 12 hours, signs in
   again. Products that want "remember me for weeks" set the two durations and accept level 1.
-- Re-authentication is refused while the account is locked, like every password check;
+- *(Superseded by ADR-0012: re-entries no longer count toward, or are refused by, the
+  account lockout; the paragraph below records the original consequence.)*
+  Re-authentication is refused while the account is locked, like every password check;
   otherwise the session-ending routes would be an unlimited password oracle. So while a lock
   lasts (15 minutes by default) the owner can't end other sessions either. Someone holding a
   stolen access token could cause that lock with wrong guesses; the default session limits
