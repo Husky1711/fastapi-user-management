@@ -1,5 +1,6 @@
 """Section 3.6: the signed-in user's profile, sessions and password."""
 
+import logging
 import uuid
 from typing import Any, NoReturn
 
@@ -477,3 +478,28 @@ async def test_s3_6_22_typos_then_a_right_password_whose_write_fails_can_be_retr
 
 async def _hash_fails(_: str) -> NoReturn:
     raise RuntimeError("hash pool failed")
+
+
+async def test_s3_6_23_when_freeing_the_slot_also_fails_the_original_error_stands(
+    db: AsyncSession,
+    db_connection: AsyncConnection,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Review round 8, M1 (failure of the cleanup itself): the write fails and the database
+    still fails when the slot is freed. The client gets the same generic 500, the cleanup's
+    failure is logged without details, and the slot stays held until the timeout frees it."""
+    async with api_client(db_connection) as http:
+        email, (_phone, laptop) = await _account(http, devices=2)
+        monkeypatch.setattr(SessionRepository, "revoke_all", _lost_connection)
+        monkeypatch.setattr(SessionRepository, "release_reauth", _lost_connection)
+        with caplog.at_level(logging.WARNING):
+            response = await http.post(
+                "/api/v1/me/sessions/revoke-others",
+                json={"current_password": PASSWORD},
+                headers=_bearer(laptop),
+            )
+        monkeypatch.undo()
+    assert (response.status_code, response.json()["code"]) == (500, "server.internal_error")
+    assert "freeing a re-entry slot failed" in caplog.text
+    assert await reauth_counters(db, email) == [(0, 0), (0, 1)]  # held until the timeout
