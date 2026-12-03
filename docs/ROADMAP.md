@@ -131,7 +131,7 @@ delete; no migrations; lockout columns unused.
 - [x] Bound concurrent Argon2 work (a settings-sized semaphore around hash/verify, 64 MiB each), and don't hold a pool connection idle in a transaction while hashing (end the dependencies' read transaction first, or hash before any read), with tests (from step 2 review, R1-08, R2-03)
 - [x] Scenarios for the unit of work under auth: the current user changed and then the block fails (e.g. a failed-login counter); two concurrent signups over HTTP where a dependency read first (savepoint branch) (from step 2 review, R3-06, R3)
 - [x] Decide internationalised (IDN) email domains: IDNA-encode or keep refusing, and record it (from step 2 review, R1-18)
-- [x] Dummy Argon2 verify for unknown emails (no timing leak)
+- [x] Dummy Argon2 verify for unknown emails (no Argon2 timing difference; the small DB-write difference on a wrong password for an existing account is carried to steps 4 and 6)
 - [x] `get_current_user` dependency — the **only** place a token is decoded and a user loaded
 - [x] `client_info` dependency — IP (trusted proxy aware) and user agent
 - [x] `POST /auth/signup` (behind `AUTH__SIGNUP_ENABLED`), `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/logout-all`
@@ -167,6 +167,7 @@ current session; `settings` NameError; role/org trusted from JWT claims; hard-co
 - [ ] Use `SCAN`/key sets, never `KEYS`
 - [ ] Tests with real Redis: burst, steady rate, reset, concurrency, Redis down
 - [ ] Limits on every password-checking route (`/auth/login`, `/me/password`, `/auth/logout-all`, `/me/sessions/revoke-others`, `/me/sessions/{id}/revoke`) and on `/auth/refresh`. Signed-in re-entries already have a per-session budget (ADR-0012); what's left is the anonymous login lockout used to keep an owner out of logging in: per-IP and per-IP-per-email limits checked before the account counter, so one source can't keep re-locking an account (from step 3 audit and review round 5, M1)
+- [ ] Bound the Argon2 work queue (fast 503 when full) so unauthenticated floods can't starve signed-in users' password checks (from step 3 security audit run 2)
 - [ ] Per-IP limits on signup and login that make the signup-then-login account probe slow (from step 3 review round 2, M3; closed for good in step 6)
 
 **Fixes from review:** same-second requests counted once; rejected requests recorded;
@@ -234,6 +235,7 @@ missing CRUD.
 - [ ] Re-test a user hard-deleted between a login's read and its lock (3.8-09) once admin deletion exists (from step 3 review round 2, M3)
 - [ ] Audit or count failed logins for unknown emails, with the email masked, so credential stuffing is visible (from step 3 review round 2, L12)
 - [ ] Alert (audit summary or event) when one account repeatedly has sessions ended after failed password re-entries (`auth.session_ended_after_reauth_failures`): a sign of stolen tokens (from step 3 review round 6, L6)
+- [ ] Audit entry for `create-admin` (platform admin created from the CLI) (from step 3 security audit run 2)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
 
@@ -253,7 +255,7 @@ missing CRUD.
 - [ ] Meet the performance targets in `docs/VISION.md` §5
 - [ ] Log writer: shutdown and reconfigure never raise or hang when the queue is full or stdout is stuck (evict for the stop signal, bounded join); `prepare` works on a copy so other handlers keep `exc_info`; stuck-writer test cleans up in `finally` (from step 1 review, R5-01/02/05)
 - [ ] Readiness reports not ready until the database is at the code's migration head (or a documented migration job runs first) (from step 2 review, R1-09)
-- [ ] Engine `hide_parameters=True` (no bound values in database errors) (from step 3 audit hardening notes)
+- [ ] Engine `hide_parameters=True` (no bound values in database errors), and refuse `DATABASE__ECHO=true` in staging/production (from step 3 audit hardening notes, runs 1 and 2)
 
 **Fixes from review:** blocking calls inside `async` routes; duplicate DB lookups per request;
 120 DB connections per instance; client IP wrong behind a load balancer; no metrics; expired

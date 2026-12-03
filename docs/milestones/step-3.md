@@ -1,8 +1,8 @@
 # Milestone 3: Authentication core
 
 - PR: #5
-- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/46084765029
-- Verdict: **GATE IN PROGRESS** (all sections ✅; review rounds 1–5 FAIL, fixes below, round 6 pending)
+- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47182215046
+- Verdict: **GATE IN PROGRESS** (all sections ✅; review rounds 1–6 FAIL, fixes below; security audit re-run (run 2) done; round 7 pending)
 
 Scenario plans below were written **before** the code (process rule). Ids map to test names
 `test_s3_<section>_<nn>_...`; *CI step* means a named step in the CI workflow.
@@ -14,14 +14,15 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.1 | Token and password primitives: JWT, opaque tokens, bounded hashing, dummy verify | ✅ | 14 / 14 | CI run 46044586029 |
 | 3.2 | Auth data: migration 0003, session and audit repositories | ✅ | 11 / 11 | CI run 46046371009; 3.2-10 in run 46056180851; 3.2-11 in run 46083134460 |
 | 3.3 | Request dependencies: `client_info`, `get_current_user` | ✅ | 14 / 14 | CI run 46047567713 (3.3-09 also on the real stack in 3.6-12); 3.3-14 in run 46080870382 |
-| 3.4 | Signup and login: lockout, rehash, session strategies | ✅ | 23 / 24 | CI run 46049595954; 3.4-17 in run 46051473324; 3.4-20/21 in run 46079219114; 3.4-22/23 in run 46080870382; 3.4-24 is a pinned known gap (step 6) |
+| 3.4 | Signup and login: lockout, rehash, session strategies | ✅ | 24 / 25 | CI run 46049595954; 3.4-17 in run 46051473324; 3.4-20/21 in run 46079219114; 3.4-22/23 in run 46080870382; 3.4-24 is a pinned known gap (step 6); 3.4-25 failing first in run 47181716640, passing in 47182215046 |
 | 3.5 | Refresh rotation, reuse detection, logout, logout-all | ✅ | 19 / 19 | CI run 46050265813; 3.5-13 in run 46051473324; 3.5-15 in run 46079219114; 3.5-16 in run 46080870382; 3.5-17..19 in run 46082036988 |
-| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 20 / 20 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552 |
+| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 21 / 21 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297 |
 | 3.7 | Carried from step 1: 499 on client disconnect, broader log redaction | ✅ | 9 / 9 | CI run 46052631869; 3.7-09 in run 46080870382 |
-| 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 14 / 14 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029 |
-| | **Total** | | **124 / 125** | 89 planned + 36 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5) |
+| 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 17 / 17 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297 |
+| 3.9 | Request body limit (security audit run 2) | ✅ | 5 / 5 | Failing first in run 47181716640; passing in 47182215046; 3.9-04 in the run after it |
+| | **Total** | | **134 / 135** | 89 planned + 46 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2) |
 
-**Totals:** 125 scenarios: 124 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 13 (F1–F11, F13, F14); 1 expected red run (F12).
+**Totals:** 135 scenarios: 134 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 13 (F1–F11, F13, F14); 2 expected red runs (F12, F15: tests pushed before their fixes).
 
 ## Design decisions for this step
 
@@ -141,6 +142,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.4-22 | C6 | (added, review round 2) Signup, login, refresh, `/me`, `/me/sessions` and logout answers, plus error answers (401 wrong password, 422, 401 without a token; added in review round 3) | `Cache-Control: no-store`, `Pragma: no-cache` (RFC 6749 §5.1) on every one: successes through the API router, errors through `problem_response` | test | ✅ |
 | 3.4-23 | C1 | (added, review round 2) Signup switched off | Left out of the OpenAPI document; shown when on | test | ✅ |
 | 3.4-24 | C6 | (added, review round 2) Sign up, then log in with that password | Known gap (strict xfail on `AssertionError` only; any other error fails the run): today the login succeeds only when the email was free. Pinned as a strict expected failure; it must start passing (login refused until the email is verified) in step 6 | test (strict xfail) | ⏳ step 6 |
+| 3.4-25 | C6, C7 | (added, security audit run 2) A locked or disabled account whose hash is due for an upgrade: the right password and a wrong one | Same 401 body, and the same Argon2 work: one verify, no upgrade hash (the upgrade runs only for an account that can log in) | test, 2 variants; failing first (run 47181716640) | ✅ |
 | — | C5 | N/A: signup and login are public | | | |
 | — | C8 | Covered by 3.4-02 (repeat signup) and 3.4-12 (repeat login) | | | |
 | — | C10 | Covered by 3.4-03 (nothing created) and 3.4-10 (counter exact) | | | |
@@ -195,6 +197,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.6-18 | C1 | (added, review round 4) Ending this session by id; and with `AUTH__REAUTH_TO_END_SESSIONS=false`, ending another device, revoke-others and logout-all | All 204 without a password | test | ✅ |
 | 3.6-19 | C2, C3 | (added, review round 5, L2) Re-entry body: `""`, `null`, missing, an extra field, 1025 characters | 422 `auth.current_password_required` for the first three; 422 `request.validation_failed` for the last two; nothing verified or counted | test, 5 variants | ✅ |
 | 3.6-20 | C6 | (added, review round 5, M1) Anonymous wrong logins lock the account; the owner, signed in, ends the other sessions with the right password | Login refused (locked), but revoke-others 204 and the thief's session is gone | test | ✅ |
+| 3.6-21 | C11, C8 | (added, review round 6, H1) The owner's flow: two typos, then a double-clicked "sign out that device" with the right password, then another typo | 204, 404, then 401 for the typo, and the owner stays signed in (the right password restored the budget although the second click found nothing) | test | ✅ |
 
 ### Section 3.7: Carried from step 1
 
@@ -226,7 +229,7 @@ function `test_s3_8_<nn>_...` (variants are its parameters), except 3.8-11 (C12)
 | 3.8-03 | C4, C6 | Stolen access token guesses the current password (ADR-0012, review round 5) | 3 wrong guesses end that session (audited `auth.session_ended_after_reauth_failures`); the right password then gets 401 `auth.invalid_token`; the stolen refresh token is dead; the owner's device and login still work; the account is not locked | test | ✅ |
 | 3.8-04 | C7, C4 | A stolen token's password change has verified and is hashing; the owner changes the password, or runs logout-all, first | Stale change refused (`auth.invalid_credentials` / `auth.invalid_token`), audited `auth.password_change_refused`; the owner's password stands | test, 2 variants | ✅ |
 | 3.8-05 | C1, C8, C10 | Two typos, then the right password, then two more typos (review round 5, L1) | The right password restores the budget: the session survives, `reauth_attempts` is 2 | test | ✅ |
-| 3.8-06 | C7, C6 | (rewritten in review round 5, H1) Twelve parallel guesses with a stolen token, the right one among them, on password change and on logout-all | At most 3 Argon2 verifications (the budget is reserved under the user lock first); every other request refused; the session ends (variants: 2 routes) | test (real pool) | ✅ |
+| 3.8-06 | C7, C6 | (rewritten in review round 5, H1; made deterministic in round 6) Eleven parallel wrong guesses with a stolen token, three held inside Argon2; then the right password; on password change and on logout-all | Exactly 3 verifications; the other 8 refused at once; the right password refused without being checked (`auth.invalid_token`); released, the session ends; password unchanged (variants: 2 routes) | test (real pool) | ✅ |
 | 3.8-07 | C7, C4 | (review M2) The account is disabled while a password change is hashing | Change refused (status re-checked under the lock); password unchanged | test | ✅ |
 | 3.8-08 | C7, C10 | Six concurrent logins under `replace_all` and under `limit_sessions` (limit 2) | All 200; exactly 1 / 2 active sessions remain (count-then-insert serialized by the user lock) | test (real pool), 2 variants | ✅ |
 | 3.8-09 | C9, C10 | The user row is removed while a login (right or wrong password) is verifying | 401 `auth.invalid_credentials`, never 500; right password: one `auth.login_refused` with no actor; wrong password: nothing audited (no row to count) | test, 2 variants | ✅ |
@@ -236,7 +239,25 @@ function `test_s3_8_<nn>_...` (variants are its parameters), except 3.8-11 (C12)
 | 3.8-13 | C7, C4 | (added, review round 5, H1) A re-entry on logout-all, revoke-others or ending another device verified the old password; the owner changes it (ending that session) before the write | 401; the owner's session survives; audited `auth.reauth_refused` (variants: 3 routes) | test | ✅ |
 | 3.8-14 | C9, C10 | (added, review round 5) The user is removed while Argon2 runs on a re-entry | 401 `auth.invalid_credentials`, never 500 | test | ✅ |
 | 3.8-15 | C7, C10 | (added, review round 5; split from 3.8-14 in round 6) The account is disabled after the request authenticated, before the attempt is reserved | Refused (`InvalidCredentials`) and audited `auth.reauth_refused`, with `verify_password` never called | test (service level, see F14) | ✅ |
+| 3.8-16 | C6, C7 | (added, review round 6, H2) Two wrong guesses, a refresh, a third wrong guess | The successor row carries `reauth_attempts` 2; the third guess ends the session (`reauth_failed`); the rotated refresh token is dead | test | ✅ |
+| 3.8-17 | C9, C10 | (added, review round 6, M1) The budget is used up without the session ending: failures not recorded (database error) or the counter already at the limit | The session still works until the next re-entry, which ends it (`auth.invalid_token`, reason `reauth_failed`) | test, 2 variants | ✅ |
 | — | C2, C3, C5 | N/A: no new input, boundary or permission; routes and schemas unchanged (input caps are 3.4-20/21) | | | |
+
+### Section 3.9: Request body limit (added after security audit run 2)
+
+Run 2 of the audit found that request bodies were read and parsed whole before the schema's
+size caps applied. `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_BODY_BYTES`
+(default 64 KiB) with 413 before they are read whole. Tests pushed first (run 47181716640:
+3.9-01/02 answered 422), passing with the fix (run 47182215046).
+
+| Id | Cat. | Scenario | Expected | Evidence | Result |
+| --- | --- | --- | --- | --- | --- |
+| 3.9-01 | C3, C6 | A body with `Content-Length` over the limit to `/auth/login` | 413 problem+json `request.too_large`, no-store, refused before reading | test | ✅ |
+| 3.9-02 | C3, C6 | A streamed body without `Content-Length`, over the limit | 413 `request.too_large` once the count passes the limit | test | ✅ |
+| 3.9-03 | C1, C3 | Bodies just under the limit and of 2 KiB | Processed normally (here 422 from the schema's own 1024 cap) | test, 2 variants | ✅ |
+| 3.9-04 | C9 | The client disconnects while the body is being read | The app receives the buffered part and the disconnect unchanged; nothing is sent | test (unit, ASGI) | ✅ |
+| 3.9-05 | C12 | Earlier tests still pass | CI green | CI run | ✅ |
+| — | C2, C4, C5, C7, C8, C10, C11 | N/A: no input format, identity, permission, shared state or user flow beyond body size; setting bounds in `RequestSettings` (1 KiB–10 MiB) | | | |
 
 ## Failure log
 
@@ -256,6 +277,7 @@ function `test_s3_8_<nn>_...` (variants are its parameters), except 3.8-11 (C12)
 | F12 | CI, all jobs (run 46043074202, at 3b7232d) | Lint, type check, tests and Compose all failed: `uv sync --locked` refused | Expected: PyJWT was added to `pyproject.toml` before `uv.lock` could be regenerated (the sandbox has no network); a temporary CI job produced the lockfile, checked by sha256 | Lockfile committed next | Expected red run, resolved in the next run |
 | F13 | CI test (run 46080669546) | 3.4-19 errored (fixture `race_email` not found); 3.4-23 failed (disabled signup still in the OpenAPI document) | (1) Rewriting 3.4-03 deleted the fixture that sat between the two tests; (2) setting `include_in_schema` on the route after inclusion didn't reach the generated document | (1) Fixture restored; (2) the schema generator leaves switched-off paths out | Fixed (run 46080870382) |
 | F14 | CI test (runs 46084419736, 46084572013) | 3.8-14 "disabled before reserving" answered 500 (`savepoint "sa_savepoint_7" does not exist`) | Test fault: it paused the request while its read transaction (a savepoint on the test's shared connection) was still open and wrote through the same connection, so the savepoints interleaved. Moving the pause earlier didn't help: no point before the reservation has the read transaction closed | That case is tested at the service level (`verify_current_password` with the account disabled after it was loaded); the "removed while verifying" case stays over HTTP (paused after `end_read`) | Fixed (run 46084765029) |
+| F15 | CI test (run 47181716640) | 3.4-25 and 3.9-01/02 failed: the right password on a locked, rehash-due account ran `['verify', 'hash']`; oversized bodies answered 422 after being read whole | Expected: tests for the two audit run 2 findings were pushed before their fixes, to prove the findings | Upgrade hash only when `can_log_in`; `BodySizeLimitMiddleware` | Expected red run; fixed (run 47182215046) |
 
 ## Gate
 
@@ -320,7 +342,9 @@ refused, new accepted).
   [reviews/step-3-round-4.md](reviews/step-3-round-4.md). Resolution below.
 - Round 5 (commit 08dca94): **FAIL**, 8.7/10, one High finding. Verbatim:
   [reviews/step-3-round-5.md](reviews/step-3-round-5.md). Resolution below.
-- Round 6: pending.
+- Round 6 (commit e3b0ebd): **FAIL**, 8.7/10, three High findings. Verbatim:
+  [reviews/step-3-round-6.md](reviews/step-3-round-6.md). Resolution below.
+- Round 7: pending.
 
 **Round 1 resolution**
 
@@ -414,6 +438,22 @@ refused, new accepted).
 | L5 | The access token's `exp` and `expires_in` are capped at the session's absolute end (3.5-17 asserts `expires_in == 1` at 12 h − 1 s) |
 | Missing scenarios | All added: 3.8-13 (C7 stale re-entry), 3.8-06 (burst), 3.6-20 (lockout vs remedy), 3.6-19 (body), 3.8-05 (counter), 3.5-17 (`expires_in`) |
 
+**Round 6 resolution**
+
+| # | Resolution |
+| --- | --- |
+| H1 | `end_session` raises its 404 after the commit, so the budget reset stays (3.6-16 asserts `reauth_attempts == 0`; 3.6-21 is the owner's double-click flow) |
+| H2 | 3.8-16: two wrong guesses, a refresh, a third wrong guess ends the session; the successor row carries 2 |
+| H3 | Rows 3.6-17 and 3.8-10, the step 4 carry note and the 3.6-17 docstring now describe ADR-0012 |
+| M1 | A reservation that finds the budget used up ends the session (`_end_for_reauth_failures`); 3.8-17 covers a lost failure and a counter already at the limit |
+| M2 | Security audit re-run on the final code (run 2, gate check 6 below): two needs-validation findings, both proved by failing tests and fixed (3.4-25, section 3.9) |
+| L1 | The disabled-before-reserving test is now 3.8-15; the section notes which ids are not test functions |
+| L2 | 3.8-06 holds three verifications, sends the right password while they are held, then releases: one outcome only |
+| L3 | 3.8-15 asserts `verify_password` was never called |
+| L4 | Compose 3.8-10 also checks that the stolen refresh token is dead |
+| L5 | ADR-0011 marks its superseded passages inline |
+| L6 | ADR-0012 states the per-login budget limit; ROADMAP step 7 adds an alert on repeated `auth.session_ended_after_reauth_failures` |
+
 ### ASVS 4.0.3 (roadmap exit criterion), level 2, for these flows
 
 | Item | Requirement (short) | Status | Evidence |
@@ -452,7 +492,7 @@ level 1 defaults and V3.3.4 deviation are superseded). A product can opt down to
 for V3.3.2 and V3.3.4 through settings. The five items the step doesn't own (V2.1.7, V2.2.1
 rate limits, V2.2.3, V2.4.5, V2.5) each have a named step in the ROADMAP.
 
-### 6. Security audit: PASS (after fixes)
+### 6. Security audit: PASS (after fixes; re-run on the final code)
 
 Vendored `security-audit` skill, full audit mode, profile `quick` scoped to the step 3 auth
 code (signup, login, refresh, logout, `/me`, tokens, dependencies, logging and audit,
@@ -473,10 +513,32 @@ Argon2 verify each, 3.4-06/07).
 | Stale password change undoes the owner's remedy | Medium | Hash, session, status and lock re-checked under the lock | 3.8-04, 3.8-07 |
 | Migration 0003 aborts on tied timestamps | Low (availability of the upgrade) | Tie broken by id | 3.2-10 |
 
-Open hardening notes, not vulnerabilities, carried forward: rate limits on login, refresh
-and password change, and lockout used to block an owner (step 4); signup-then-login and small
-timing differences as an account probe (steps 4 and 6); `hide_parameters` on the engine
-(step 8, observability). Redaction of prefixed keys was done in review round 2 (3.7-05).
+**Run 2 (re-run on the final step 3 code, after review round 6, M2).** Same skill, profile
+`quick`, 10 agent calls: 4 reconnaissance, 2 hunters, 1 final critic, 2 verifiers; output
+outside the repository. It re-checked the four run-1 root causes in current source (all
+fixed) and the round 4–6 design (re-entry routes, the per-session budget, `lock_and_recheck`,
+rotation carry): no gap found there. It reviewed run-1's four deferred units (logout,
+`create-admin`, migration 0003 incl. the F9 tie-break and the new column, login refusal
+parity). Two candidates, both *needs validation* (no target code runs in the audit), both
+then proved by failing tests and fixed:
+
+| Finding | Severity (my assessment) | Fix | Test |
+| --- | --- | --- | --- |
+| A locked or disabled account with a hash due for an upgrade: a right guess ran an extra Argon2 hash before the refusal (timing oracle; latent until the hash parameters are raised) | Medium | Upgrade hash only for an account that can log in | 3.4-25 |
+| Request bodies of any size were read and parsed before the schema's size caps (memory exhaustion unless a proxy limits them) | Medium | `BodySizeLimitMiddleware`, `REQUEST__MAX_BODY_BYTES` (64 KiB), 413 | 3.9-01..04 |
+
+The final critic named three areas without a unit in run 2: signup parity, the access-token
+gate and the `/me` read routes. Run 1 covered all three; their code changed since only in
+small, tested ways (unique check by SQLSTATE 3.4-03, client IP zone ids 3.3-14,
+`SessionOut.of`), so they are recorded as deferred in the audit ledger and disclosed here.
+
+Open hardening notes, not vulnerabilities, carried forward: rate limits on every
+password-checking route and refresh, and the anonymous login lockout used to keep an owner
+from logging in (step 4); the unbounded Argon2 queue (step 4, with the limits); the
+signup-then-login probe and small timing differences between unknown-email and
+wrong-password logins (steps 4 and 6); `hide_parameters` on the engine and refusing
+`DATABASE__ECHO` in strict environments (step 8); an audit entry for `create-admin` (step 7).
+Redaction of prefixed keys was done in review round 2 (3.7-05).
 
 ## Carried forward
 
