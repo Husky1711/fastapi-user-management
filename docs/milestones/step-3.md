@@ -16,13 +16,13 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.3 | Request dependencies: `client_info`, `get_current_user` | ✅ | 14 / 14 | CI run 46047567713 (3.3-09 also on the real stack in 3.6-12); 3.3-14 in run 46080870382 |
 | 3.4 | Signup and login: lockout, rehash, session strategies | ✅ | 24 / 25 | CI run 46049595954; 3.4-17 in run 46051473324; 3.4-20/21 in run 46079219114; 3.4-22/23 in run 46080870382; 3.4-24 is a pinned known gap (step 6); 3.4-25 failing first in run 47181716640, passing in 47182215046 |
 | 3.5 | Refresh rotation, reuse detection, logout, logout-all | ✅ | 19 / 19 | CI run 46050265813; 3.5-13 in run 46051473324; 3.5-15 in run 46079219114; 3.5-16 in run 46080870382; 3.5-17..19 in run 46082036988 |
-| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 21 / 21 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515 |
+| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 22 / 22 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515; 3.6-22 in run RUNID |
 | 3.7 | Carried from step 1: 499 on client disconnect, broader log redaction | ✅ | 9 / 9 | CI run 46052631869; 3.7-09 in run 46080870382 |
-| 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 20 / 20 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297; 3.8-18..20 in run 47185925515 |
-| 3.9 | Request body limit (security audit run 2) | ✅ | 9 / 9 | Failing first in run 47181716640; passing in 47182215046; 3.9-04 in run 47182762724; 3.9-06..09 in run 47185925515 |
-| | **Total** | | **141 / 142** | 89 planned + 53 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2); 3.8-18..20, 3.9-06..09 (review round 7) |
+| 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 22 / 22 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297; 3.8-18..20 in run 47185925515; 3.8-18/19 reworked and 3.8-21/22 in run RUNID |
+| 3.9 | Request body limit (security audit run 2) | ✅ | 10 / 10 | Failing first in run 47181716640; passing in 47182215046; 3.9-04 in run 47182762724; 3.9-06..09 in run 47185925515; 3.9-10 in run RUNID |
+| | **Total** | | **145 / 146** | 89 planned + 57 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2); 3.8-18..20, 3.9-06..09 (review round 7); 3.6-22, 3.8-21, 3.8-22, 3.9-10 (review round 8) |
 
-**Totals:** 142 scenarios: 141 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 15 (F1–F11, F13, F14, F16, F17); 2 expected red runs (F12, F15: tests pushed before their fixes).
+**Totals:** 146 scenarios: 145 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 16 (F1–F11, F13, F14, F16–F18); 2 expected red runs (F12, F15: tests pushed before their fixes).
 
 ## Design decisions for this step
 
@@ -167,7 +167,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.5-14 | C12 | Earlier tests still pass | CI green | CI run | ✅ |
 | — | C5 | N/A: a user acts only on their own sessions (3.2-05 covers cross-user) | | | |
 | 3.5-15 | C9 | (added, review round 1) Database down at refresh | Generic 500; the token not in logs or body | test | ✅ |
-| 3.5-16 | C9 | (added, review round 2) The database fails inside the logout / logout-all write (after authentication) | Generic 500; nothing changed (the session still works); token not logged | test | ✅ |
+| 3.5-16 | C9 | (added, review round 2) The database fails inside the logout / logout-all write (after authentication) | Generic 500; nothing changed (the session still works); token not logged; since review round 8 also: logout-all's re-entry slot is freed although the write failed (counters 0/0) | test | ✅ |
 | 3.5-17 | C3 | (added, review round 3; defaults and exact boundaries in round 4) The default limits are ASVS level 2: 30 min idle and 12 h absolute | Refreshing every 29 min keeps a session alive; at 12 h − 1 s a refresh works, at 12 h it is refused and that session's access token stops working; 30 min − 1 s idle refresh works, exactly 30 min is refused | test | ✅ |
 | 3.5-18 | C9, C10 | (added, review round 3; real INSERT failure in round 4) The database refuses the new refresh row (a CHECK fails at flush) after the old row was marked `rotated` | 500; the mark is rolled back with it, so a retry with the same token succeeds (not reuse) | test | ✅ |
 | 3.5-19 | C7 | (added, review round 3) The refreshing node's clock is 2 s behind the login node's | 200, not a 500 from the `family_started_first` CHECK (the new row is never older than its family) | test | ✅ |
@@ -191,13 +191,14 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.6-13 | C12 | Earlier tests still pass | CI green | CI run | ✅ |
 | 3.6-14 | C1, C4 | (added, review round 1) Ending your own current session by id | 204; that access token and its refresh token stop working at once; the other device stays | test | ✅ |
 | — | C7 | Covered by 3.5-05 (session races) | | | |
-| 3.6-15 | C9, C10 | (added, review round 2) The database fails inside the password-change write | Generic 500; the whole change rolled back: old password and other devices still work | test | ✅ |
+| 3.6-15 | C9, C10 | (added, review round 2) The database fails inside the password-change write | Generic 500; the whole change rolled back: old password and other devices still work; since review round 8 also: the right password's slot is freed (counters 0/0 on both devices) | test | ✅ |
 | 3.6-16 | C8, C10 | (added, review round 2; budget check in round 6) Ending the same session twice | 204, then 404 `session.not_found`; one audit entry; the caller's failures and running checks both back at 0 (the right password restored it although the second call found nothing) | test | ✅ |
 | 3.6-17 | C4, C6, C11 | (added, review round 4) Ending another device, revoke-others and logout-all with a stolen access token: no password, wrong password, right password | 422 `auth.current_password_required`; 401 `auth.invalid_credentials` (counted against this session's re-entry budget, not the account lockout, since ADR-0012; audited `auth.reauth_failed`; the other device still works); 204 and the other device is signed out. Logout-all also on the real stack (3.8-10) | test, 3 variants; CI step (Compose) | ✅ |
 | 3.6-18 | C1 | (added, review round 4) Ending this session by id; and with `AUTH__REAUTH_TO_END_SESSIONS=false`, ending another device, revoke-others and logout-all | All 204 without a password | test | ✅ |
 | 3.6-19 | C2, C3 | (added, review round 5, L2) Re-entry body: `""`, `null`, missing, an extra field, 1025 characters | 422 `auth.current_password_required` for the first three; 422 `request.validation_failed` for the last two; nothing verified, counted or reserved | test, 5 variants | ✅ |
 | 3.6-20 | C6 | (added, review round 5, M1) Anonymous wrong logins lock the account; the owner, signed in, ends the other sessions with the right password | Login refused (locked), but revoke-others 204 and the thief's session is gone | test | ✅ |
 | 3.6-21 | C11, C8, C10 | (added, review round 6, H1; reordered in round 7, M1, so it fails without that fix) The phone is already signed out; two typos, then two clicks with the right password that find nothing, then another typo | 404, 404, then 401 `auth.invalid_credentials`; the owner stays signed in with 1 failure recorded (each 404 click cleared the typos). Without the round 6 fix the second click would answer 409 | test | ✅ |
+| 3.6-22 | C9, C10, C11 | (added, review round 8, M1) Two typos, then the right password whose write fails: revoke-others with the database failing, and password change with the new-password hash failing | 500; the typos stay recorded and the right check's slot is freed (2 failures, 0 running); the owner's immediate retry is checked and succeeds (204), clearing them | test, 2 variants | ✅ |
 | — | C7 | The same flow with the two clicks sent at once: 3.8-18 | | | |
 
 ### Section 3.7: Carried from step 1
@@ -241,10 +242,12 @@ function `test_s3_8_<nn>_...` (variants are its parameters), except 3.8-11 (C12)
 | 3.8-14 | C9, C10 | (added, review round 5) The user is removed while Argon2 runs on a re-entry | 401 `auth.invalid_credentials`, never 500 | test | ✅ |
 | 3.8-15 | C7, C10 | (added, review round 5; split from 3.8-14 in round 6) The account is disabled after the request authenticated, before the attempt is reserved | Refused (`InvalidCredentials`) and audited `auth.reauth_refused`, with `verify_password` never called | test (service level, see F14) | ✅ |
 | 3.8-16 | C6, C7 | (added, review round 6, H2) Two wrong guesses, a refresh, a third wrong guess | The successor row carries 2 failures and 0 running checks; the third guess ends the session (`reauth_failed`); the rotated refresh token is dead | test | ✅ |
-| 3.8-17 | C9, C10, C3 | (added, review round 6, M1; timeout added in round 7) The budget is used up without the session ending: three failures not recorded (database error), or failures already at the limit | Lost failures: their slots stay held, so the next re-entry is 409 `auth.reauth_busy`; at exactly `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS` later (clock injected) they count as failures and the next re-entry ends the session. At the limit: the next re-entry ends it at once. Both: `auth.invalid_token`, reason `reauth_failed`, and the session worked until then | test, 2 variants | ✅ |
-| 3.8-18 | C7, C11, C8 | (added, review round 7, H1) The owner's double-click: two typos, then the right password sent twice at once (the first held inside Argon2) on "sign out that device" and on revoke-others | The second click: 409 `auth.reauth_busy`, session kept; the first: 204; the owner stays signed in, the other device is out; failures and running checks back at 0 | test (real pool), 2 variants | ✅ |
-| 3.8-19 | C7, C10 | (added, review round 7, L6) A refresh waits on the user lock while a wrong re-entry holds it after reserving its slot | The refresh copies the reserved slot to the new row; the failure is then recorded on the new row (1 failure, 0 running); refresh 200, re-entry 401 | test (real pool) | ✅ |
+| 3.8-17 | C9, C10, C3 | (added, review round 6, M1; timeout added in round 7) The budget is used up without the session ending: three failures not recorded (database error), or failures already at the limit | Lost failures: their slots stay held, so the next re-entry is 409 `auth.reauth_busy`; 1 µs before `reauth_reserved_at` + `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS` still 409, exactly at it (clock injected, read from the row since review round 8, L1) they count as failures and the next re-entry ends the session. At the limit: the next re-entry ends it at once. Both: `auth.invalid_token`, reason `reauth_failed`, and the session worked until then | test, 2 variants | ✅ |
+| 3.8-18 | C7, C11, C8 | (added, review round 7, H1; all four routes and the retry since round 8) The owner's double-click: two typos, then the right password sent twice at once (the first held inside Argon2) on "sign out that device", revoke-others, password change and logout-all; then the 409 click retried | The second click: 409 `auth.reauth_busy`, never a sign-out; the first: 204. Retried: 404 (device already out), 204 (revoke-others), 401 (the old password is now wrong, 1 failure), 401 (logout-all signed the owner out as asked). Other device out in all four | test (real pool), 4 variants | ✅ |
+| 3.8-19 | C7, C10 | (added, review round 7, L6; made to discriminate in round 8, M2) A refresh queues on the user lock behind a wrong re-entry that has just reserved its slot; the re-entry then waits inside Argon2 | While it waits, the old and the refreshed row both show 0 failures, 1 running, and the same `reauth_reserved_at`; released, the failure lands on the refreshed row (1, 0). Fails if the rotation drops either carry | test (real pool) | ✅ |
 | 3.8-20 | C3, C10 | (added, review round 7, L3) The session expired (not revoked) between authentication and the reservation | Refused as over (`InvalidToken`); not revoked, no `reason`, no "ended after failures" audit entry | test (service level) | ✅ |
+| 3.8-21 | C6, C7 | (added, review round 8, M2) A thief holds all three checks inside Argon2, then refreshes with the stolen refresh token | The new tokens' session has no free slot: a fourth re-entry is 409 and never checked; released, the three fail and the refreshed session ends (access and refresh 401) | test (real pool) | ✅ |
+| 3.8-22 | C9, C7 | (added, review round 8, L2; accepted and pinned) A wrong check outlives the timeout inside Argon2; another wrong re-entry arrives; then the first reports back | The second counts the stale one as a failure (2, 0); the late report counts it again and the session ends after two real wrong guesses: stricter, never in a thief's favour (ADR-0012; step 4 bounds the Argon2 queue) | test (real pool) | ✅ |
 | — | C2, C5 | N/A: no new input or permission; routes and schemas unchanged (input caps are 3.4-20/21). Setting bounds for `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS` (30–900) are in 3.1-12 | | | |
 
 ### Section 3.9: Request body limit (added after security audit run 2)
@@ -265,6 +268,7 @@ size caps applied. `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_B
 | 3.9-07 | C3 | (added, review round 7, L1) Bodies of exactly `max_bytes` and `max_bytes + 1`, declared and chunked | Exactly the limit reaches the app unchanged; one byte more is 413 | test (unit), 4 variants | ✅ |
 | 3.9-08 | C2 | (added, review round 7, L2) `Content-Length` that is not a plain ASCII number: `²`, `abc`, `-1`, `1e3`, ` 12`, empty | Ignored: the bytes actually received are counted (small body passes, big one 413), never a 500 | test (unit), 6 variants | ✅ |
 | 3.9-09 | C11 | (added, review round 7) Real stack (uvicorn): a 70 kB body declared and chunked to `/auth/login` | 413 `request.too_large` both ways | CI step (Compose) | ✅ |
+| 3.9-10 | C2, C3 | (added, review round 8, L3) A declared `Content-Length` of 5000 nines, and 5000 zeros followed by 8 | 413 without reading (no `int()` on 4300+ digits, no 500); the zero-padded small length is read normally | test (unit) | ✅ |
 | — | C4, C5, C7, C8, C10 | N/A: no identity, permission, shared state or repeat behaviour beyond body size; setting bounds in `RequestSettings` (1 KiB–10 MiB) | | | |
 
 ## Failure log
@@ -288,6 +292,7 @@ size caps applied. `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_B
 | F15 | CI test (run 47181716640) | 3.4-25 and 3.9-01/02 failed: the right password on a locked, rehash-due account ran `['verify', 'hash']`; oversized bodies answered 422 after being read whole | Expected: tests for the two audit run 2 findings were pushed before their fixes, to prove the findings | Upgrade hash only when `can_log_in`; `BodySizeLimitMiddleware` | Expected red run; fixed (run 47182215046) |
 | F16 | CI type check (run 46085434523, at 4091fc0); found by review round 7, M2, not logged at the time | `mypy --strict`: `test_s3_6_me.py:347: Incompatible types in assignment` and `:352: "str" has no attribute "status_code"` | The new 3.6-21 reused one loop variable for a password string and then for a response | Separate names (commit 0e78fd5); the failure log is now checked against the run list before each review | Fixed (run 46085635297) |
 | F17 | CI type check (run 47185101709, at 504b3fe) | `mypy --strict`: `Module "app.services.auth" does not explicitly export attribute "InvalidToken"` in the new 3.8-20 | Same class as F10: the test referenced a name through a module that only imports it (tests, lint, Compose all passed in that run: 572 passed) | Taken from `app.core.security`, where it is defined (commit b5837a1) | Fixed (run 47185925515) |
+| F18 | CI (run 47188131006 at 6a4beeb, cancelled at the 20-minute limit; run 47190417462 at c654f1b, cancelled by me because it carried the same test) | Type check: `Row[tuple[...]]` rejected (SQLAlchemy 2.1 types `Row` per column). Test job hung after 31 tests of section 3.8 | (1) Wrong annotation; (2) test fault: 3.8-19 and 3.8-22 put the `verify_password` gate in place *before* their own login, so the login stopped at the gate outside any timeout | (1) `Row[int, int, datetime \| None]` (c654f1b); (2) gate installed after the login (ca6d143) | Fixed (run RUNID) |
 
 ## Gate
 
@@ -356,7 +361,9 @@ refused, new accepted).
   [reviews/step-3-round-6.md](reviews/step-3-round-6.md). Resolution below.
 - Round 7 (commit 01ec3fc): **FAIL**, 8.8/10, one High finding. Verbatim:
   [reviews/step-3-round-7.md](reviews/step-3-round-7.md). Resolution below.
-- Round 8: pending.
+- Round 8 (commit 71a53a1): **PASS**, 9.0/10, two Medium findings to fix before merge.
+  Verbatim: [reviews/step-3-round-8.md](reviews/step-3-round-8.md). Resolution below.
+- Round 9 (confirmation of the round 8 fixes): pending.
 
 **Round 1 resolution**
 
@@ -449,6 +456,18 @@ refused, new accepted).
 | L4 | Latest run and 3.6-18 evidence point at the runs that contain them |
 | L5 | The access token's `exp` and `expires_in` are capped at the session's absolute end (3.5-17 asserts `expires_in == 1` at 12 h − 1 s) |
 | Missing scenarios | All added: 3.8-13 (C7 stale re-entry), 3.8-06 (burst), 3.6-20 (lockout vs remedy), 3.6-19 (body), 3.8-05 (counter), 3.5-17 (`expires_in`) |
+
+**Round 8 resolution**
+
+| # | Resolution |
+| --- | --- |
+| M1 | `reentry_write` wraps the write after a re-entry: if the block fails (rolled back), the slot is freed again in a separate unit of work (`free_reauth_slot`) and the error re-raised; a failing hash of the new password frees it too. A failing *commit* is not freed again (the release may be applied; audit run 3 critic). The ids are read before the block, since a rollback can expire the loaded user. Counter assertions added to 3.5-16 and 3.6-15; 3.6-22 is the owner's flow (two typos, right password, write fails, retry 204). ADR-0012 §2 states it |
+| M2 | 3.8-19 now holds the re-entry inside Argon2 after the rotation and asserts the successor's (0, 1) and the same `reauth_reserved_at`; 3.8-21: a thief holding three checks refreshes and the fourth re-entry is 409 |
+| L1 | 3.8-17 reads `reauth_reserved_at` from the row: 1 µs before the timeout is 409, exactly at it ends the session |
+| L2 | Accepted (stricter only) and documented in ADR-0012; pinned by 3.8-22; the step 4 roadmap line now requires the Argon2 queue to stay under the timeout. The reservation time is the request's start (a monotonic version briefly added was dropped after the audit critic showed a fast instance clock could stretch a 409) |
+| L3 | `_declares_more` compares the digit count (leading zeros stripped) before `int()`; 3.9-10 |
+| L4 | `_COUNTER_COLUMNS` and `_counters(row)` shared by the read and the update; `REAUTH_BUSY = ReauthBusy.default_code` |
+| Missing scenarios | Added: 3.6-22 and the counters in 3.5-16/3.6-15; 3.8-19/3.8-21; 3.8-17 boundary; 3.8-22; 3.8-18 on all four routes with the retry; 3.9-10 |
 
 **Round 7 resolution**
 

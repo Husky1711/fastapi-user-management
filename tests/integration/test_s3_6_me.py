@@ -308,7 +308,8 @@ async def test_s3_6_15_database_failing_inside_a_password_change_changes_nothing
     )  # the whole change rolled back: old password and other devices still work
     assert new_password not in response.text
     # The right password's slot is freed although the write failed (review round 8, M1).
-    assert await reauth_counters(db, email) == [(0, 0), (0, 0)]
+    # (three sessions: phone, laptop, and the login with the old password above)
+    assert await reauth_counters(db, email) == [(0, 0)] * 3
 
 
 async def test_s3_6_16_ending_the_same_session_twice_is_404_the_second_time(
