@@ -570,3 +570,44 @@ async def test_s3_4_24_signup_then_login_does_not_reveal_whether_the_email_was_f
             pytest.fail(f"signup answered {signup.status_code}")
         response = await _login(http, email)
     assert response.status_code == 401  # refused until the address is verified (step 6)
+
+
+@pytest.mark.parametrize("state", ["locked", "disabled"])
+async def test_s3_4_25_a_refused_login_costs_the_same_with_the_right_password(
+    db: AsyncSession, db_connection: AsyncConnection, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    """Security audit run 2: on a locked or disabled account whose hash is due for an
+    upgrade, the right password must not trigger the upgrade's extra Argon2 hash before the
+    refusal; otherwise response time shows which guess was right."""
+    email = _email()
+    async with api_client(db_connection) as http:
+        await _registered(http, email)
+        user = await _must_user(db, email)
+        weak = PasswordHasher(time_cost=1, memory_cost=8192, parallelism=1).hash(PASSWORD)
+        assert security.password_needs_rehash(weak)
+        values: dict[str, object] = {"password_hash": weak}
+        if state == "locked":
+            values["locked_until"] = clock.now() + timedelta(minutes=15)
+        else:
+            values["status"] = UserStatus.DISABLED
+        await db.execute(update(User).where(User.id == user.id).values(**values))
+        await db.flush()
+        work: list[str] = []
+        real_hash, real_verify = security._hash, security._verify
+
+        def spy_hash(password: str) -> str:
+            work.append("hash")
+            return real_hash(password)
+
+        def spy_verify(password_hash: str, password: str) -> bool:
+            work.append("verify")
+            return real_verify(password_hash, password)
+
+        monkeypatch.setattr(security, "_hash", spy_hash)
+        monkeypatch.setattr(security, "_verify", spy_verify)
+        right = await _login(http, email, PASSWORD)
+        right_work = list(work)
+        work.clear()
+        wrong = await _login(http, email, "Wrong-Password-123")
+    assert right.json() == {**wrong.json(), "request_id": right.json()["request_id"]}
+    assert right_work == work == ["verify"]
