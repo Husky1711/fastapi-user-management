@@ -124,7 +124,9 @@ async def login(
         await count_failed_login(session, settings.auth, user.id, client, now, LOGIN_FAILED)
         raise InvalidCredentials
     verified = Verified(hash=user.password_hash, rehash=None)
-    if password_needs_rehash(user.password_hash):
+    # The upgrade hash runs only for an account that can log in: on a locked or disabled
+    # one it would make a right guess slower than a wrong one (a timing oracle, audit run 2).
+    if can_log_in(user, now) and password_needs_rehash(user.password_hash):
         verified = Verified(hash=user.password_hash, rehash=await hash_password(password))
     tokens = await _complete_login(session, settings, user.id, verified, client, now)
     if tokens is None:  # raised after the commit, so the "refused" audit entry is kept

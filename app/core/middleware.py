@@ -106,6 +106,58 @@ class ErrorBoundaryMiddleware:
             await internal_error_response()(scope, receive, send)
 
 
+_BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+class BodySizeLimitMiddleware:
+    """Refuse a request body larger than `max_bytes` with 413 before it is read whole.
+
+    A declared `Content-Length` over the limit is refused without reading anything; a body
+    without one (chunked) is read up to the limit and then refused. A body within the limit
+    is buffered (at most `max_bytes`) and replayed to the app unchanged.
+    """
+
+    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] not in _BODY_METHODS:
+            await self.app(scope, receive, send)
+            return
+        declared = Headers(scope=scope).get("content-length")
+        if declared is not None and declared.isdigit() and int(declared) > self.max_bytes:
+            await _too_large()(scope, receive, send)
+            return
+        messages: list[Message] = []
+        size = 0
+        while True:
+            message = await receive()
+            messages.append(message)
+            if message["type"] != "http.request":
+                break  # a disconnect: let the app see it
+            size += len(message.get("body", b""))
+            if size > self.max_bytes:
+                await _too_large()(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+        await self.app(scope, _replay(messages, receive), send)
+
+
+def _too_large() -> Response:
+    return problem_response(413, "request.too_large", "The request body is too large.")
+
+
+def _replay(messages: list[Message], receive: Receive) -> Receive:
+    pending = list(messages)
+
+    async def replayed() -> Message:
+        return pending.pop(0) if pending else await receive()
+
+    return replayed
+
+
 class RequestContextMiddleware:
     """Outermost layer: request id, security headers, one access-log line per request."""
 

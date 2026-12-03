@@ -149,6 +149,13 @@ class HealthSettings(_Section):
     cache_seconds: float = Field(default=1.0, ge=0, le=30)
 
 
+class RequestSettings(_Section):
+    # Largest request body accepted, in bytes. Checked before the body is read whole, so a
+    # huge body can't exhaust memory (every API body is a few KiB at most). A proxy limit
+    # in front is still recommended.
+    max_body_bytes: int = Field(default=64 * 1024, ge=1024, le=10 * 1024 * 1024)
+
+
 class UnsafeConfigurationError(RuntimeError):
     """Raised at startup when settings are unsafe for a staging or production environment."""
 
@@ -177,6 +184,7 @@ class Settings(BaseSettings):
     cors: CorsSettings = Field(default_factory=CorsSettings)
     log: LogSettings = Field(default_factory=LogSettings)
     health: HealthSettings = Field(default_factory=HealthSettings)
+    request: RequestSettings = Field(default_factory=RequestSettings)
 
     @model_validator(mode="after")
     def _refresh_outlives_access(self) -> Self:

@@ -18,6 +18,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import (
+    BodySizeLimitMiddleware,
     ErrorBoundaryMiddleware,
     ProblemCORSMiddleware,
     RequestContextMiddleware,
@@ -118,7 +119,9 @@ def create_app(
     register_exception_handlers(app)
 
     # Middleware added first runs innermost. Order, outside → in:
-    # RequestContext (request id, headers, log) → CORS → ErrorBoundary (500s) → app
+    # RequestContext (request id, headers, log) → CORS → ErrorBoundary (500s) → BodySizeLimit
+    # (413 before a body is read whole) → app
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.request.max_body_bytes)
     app.add_middleware(ErrorBoundaryMiddleware)
     if settings.cors.allow_origins:
         app.add_middleware(
