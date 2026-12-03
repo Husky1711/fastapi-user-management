@@ -742,11 +742,11 @@ async def test_s3_8_19_a_refresh_racing_a_reservation_carries_the_slot_over(
     reserved, checking = Gate(), Gate()
     reserve = reserved.wrap(SessionRepository.reserve_reauth, after=True)
     monkeypatch.setattr(SessionRepository, "reserve_reauth", reserve)
-    verify = checking.wrap(security.verify_password, after=False)
-    monkeypatch.setattr("app.services.auth.verify_password", verify)
     password_hash = await security.hash_password(PASSWORD)
     async with committed_user(db_engine, password_hash) as email, client_for(pooled_app) as http:
-        stolen = (await _login(http, email)).json()
+        stolen = (await _login(http, email)).json()  # before the gate: login verifies too
+        verify = checking.wrap(security.verify_password, after=False)
+        monkeypatch.setattr("app.services.auth.verify_password", verify)
         guess = {"current_password": "Wrong-Guess-01"}
         guessing = asyncio.ensure_future(http.post(LOGOUT_ALL, json=guess, headers=_bearer(stolen)))
         try:
@@ -833,12 +833,12 @@ async def test_s3_8_22_a_check_reporting_back_after_it_was_declared_stale_errs_s
     reports back it is counted again. Two real wrong guesses end the session: stricter,
     never in a thief's favour. Step 4 bounds the Argon2 queue so checks can't run that long."""
     gate = Gate()
-    monkeypatch.setattr(
-        "app.services.auth.verify_password", gate.wrap(security.verify_password, after=False)
-    )
     password_hash = await security.hash_password(PASSWORD)
     async with committed_user(db_engine, password_hash) as email, client_for(pooled_app) as http:
-        stolen = (await _login(http, email)).json()
+        stolen = (await _login(http, email)).json()  # before the gate: login verifies too
+        monkeypatch.setattr(
+            "app.services.auth.verify_password", gate.wrap(security.verify_password, after=False)
+        )
         slow = http.post(LOGOUT_ALL, json={"current_password": "Wrong-1"}, headers=_bearer(stolen))
         async with paused_request(gate, slow) as slow_guess:
             (reserved_at,) = await _reserved_at(db_engine, email)
