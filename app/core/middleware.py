@@ -129,7 +129,7 @@ class BodySizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
         declared = Headers(scope=scope).get("content-length")
-        if declared is not None and _DIGITS.fullmatch(declared) and int(declared) > self.max_bytes:
+        if declared is not None and _declares_more(declared, self.max_bytes):
             await _too_large()(scope, receive, send)
             return
         messages: list[Message] = []
@@ -146,6 +146,15 @@ class BodySizeLimitMiddleware:
             if not message.get("more_body", False):
                 break
         await self.app(scope, _replay(messages, receive), send)
+
+
+def _declares_more(declared: str, max_bytes: int) -> bool:
+    """True if a plain-number `Content-Length` is over the limit. Compared by length first:
+    `int()` refuses strings over 4300 digits (review round 8, L3)."""
+    if not _DIGITS.fullmatch(declared):
+        return False  # not a plain number: count the bytes actually received instead
+    digits = declared.lstrip("0") or "0"
+    return len(digits) > len(str(max_bytes)) or int(digits) > max_bytes
 
 
 def _too_large() -> Response:

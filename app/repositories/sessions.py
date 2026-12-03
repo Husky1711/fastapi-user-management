@@ -8,7 +8,7 @@ from enum import Enum
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, CursorResult, func, select, update
+from sqlalchemy import ColumnElement, CursorResult, Row, func, select, update
 
 from app.core.pagination import PaginationParams
 from app.models import RevokeReason, UserSession
@@ -30,6 +30,17 @@ class ReauthCounters:
     failures: int
     pending: int
     reserved_at: datetime | None
+
+
+_COUNTER_COLUMNS = (
+    UserSession.reauth_failures,
+    UserSession.reauth_pending,
+    UserSession.reauth_reserved_at,
+)
+
+
+def _counters(row: Row[tuple[int, int, datetime | None]] | None) -> ReauthCounters | None:
+    return None if row is None else ReauthCounters(row[0], row[1], row[2])
 
 
 class SessionRepository(Repository):
@@ -123,24 +134,20 @@ class SessionRepository(Repository):
         self, *, user_id: UUID, family_id: UUID, now: datetime
     ) -> ReauthCounters | None:
         """The live session's re-entry counters, read fresh (None if the session is over)."""
-        statement = select(
-            UserSession.reauth_failures,
-            UserSession.reauth_pending,
-            UserSession.reauth_reserved_at,
-        ).where(UserSession.user_id == user_id, UserSession.family_id == family_id, _active(now))
-        row = (await self.session.execute(statement)).one_or_none()
-        return None if row is None else ReauthCounters(row[0], row[1], row[2])
+        statement = select(*_COUNTER_COLUMNS).where(
+            UserSession.user_id == user_id, UserSession.family_id == family_id, _active(now)
+        )
+        return _counters((await self.session.execute(statement)).one_or_none())
 
     async def reserve_reauth(
         self, *, user_id: UUID, family_id: UUID, now: datetime, failures: int, pending: int
     ) -> None:
-        """Record a new reservation (counters already decided by the caller under the lock)."""
-        await self._set_reauth(
-            user_id,
-            family_id,
-            now,
-            {"reauth_failures": failures, "reauth_pending": pending + 1, "reauth_reserved_at": now},
-        )
+        """Record a new reservation (counters already decided by the caller under the lock).
+        `reauth_reserved_at` never moves back, even if this request's `now` is older than a
+        reservation made while it waited for the lock (GREATEST ignores NULL)."""
+        newest = func.greatest(UserSession.reauth_reserved_at, now)
+        values = {"reauth_failures": failures, "reauth_pending": pending + 1}
+        await self._set_reauth(user_id, family_id, now, {**values, "reauth_reserved_at": newest})
 
     async def release_reauth(
         self, *, user_id: UUID, family_id: UUID, now: datetime, outcome: ReauthOutcome
@@ -163,15 +170,10 @@ class SessionRepository(Repository):
             update(UserSession)
             .where(UserSession.user_id == user_id, UserSession.family_id == family_id, _active(now))
             .values(**values)
-            .returning(
-                UserSession.reauth_failures,
-                UserSession.reauth_pending,
-                UserSession.reauth_reserved_at,
-            )
+            .returning(*_COUNTER_COLUMNS)
             .execution_options(synchronize_session=False)
         )
-        row = (await self.session.execute(statement)).one_or_none()
-        return None if row is None else ReauthCounters(row[0], row[1], row[2])
+        return _counters((await self.session.execute(statement)).one_or_none())
 
     async def _revoke(
         self, reason: RevokeReason, now: datetime, *conditions: ColumnElement[bool]

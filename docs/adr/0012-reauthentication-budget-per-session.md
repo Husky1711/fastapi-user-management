@@ -2,7 +2,7 @@
 
 - Status: Accepted (replaces the lockout consequence of [ADR-0011](0011-asvs-level-2-session-defaults.md))
 - Date: 2026-11-28; amended 2026-12-04 (review round 7: checks still running are counted
-  apart from recorded failures)
+  apart from recorded failures; round 8: a failed write frees its slot, late reports)
 
 ## Context
 
@@ -29,7 +29,11 @@ account was locked. Step 3 review round 5 found two problems:
    (`revoked_reason = reauth_failed`, audited); the thief's access and refresh tokens die
    with it. Each check frees its slot when it reports back: a wrong password adds a
    failure, a right one clears them (also when the write then finds nothing to do), and a
-   write refused by the re-check only frees the slot.
+   write refused by the re-check only frees the slot. If the work after a right password
+   fails (the write's database error, or hashing a new password), the rollback would undo
+   that release, so the slot is freed again in a separate unit of work before the error is
+   re-raised (`slot_freed_on_error`, review round 8): a failed write never later counts as a
+   wrong password, and the owner's retry is checked at once.
 3. **A full budget with checks still running is "busy", not a failure.** The reservation
    answers 409 `auth.reauth_busy` (audited) and the session stays. This is the owner's
    double-click: two typos, then the right password sent twice at once must not sign the
@@ -66,6 +70,13 @@ account was locked. Step 3 review round 5 found two problems:
 - A person who mistypes their password three times in a row on these screens is signed out
   of that session and logs in again. Sending the right password twice at once near the
   limit gives one success and one 409, never a sign-out.
+- **Late reports err strict.** A check that runs longer than the timeout is counted as a
+  failure by the next reservation, and counted again when it finally reports back (its
+  release also takes a newer check's slot, floored at zero). This can only end a session
+  sooner, never give an extra guess, and needs Argon2 to take longer than the timeout,
+  which step 4's bounded hash queue prevents (pinned by test 3.8-22). The reservation time
+  is taken from the app clock and never moves back; instances whose clocks differ by more
+  than the timeout would make the same strict error, so instances must run NTP.
 - A session that expired (but was not revoked) by the time of the reservation is refused
   as over (401 `auth.invalid_token`), not ended as a re-entry failure.
 - All three columns are carried over a refresh rotation, so refreshing neither restores the

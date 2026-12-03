@@ -20,7 +20,13 @@ from app.main import create_app
 from app.models import AuditLog, RevokeReason, User, UserSession, UserStatus
 from app.repositories import SessionRepository
 from tests.api import WHOAMI, api_client, whoami_router
-from tests.db import SERVICES, UNREACHABLE_DB, committed_user, service_database_settings
+from tests.db import (
+    SERVICES,
+    UNREACHABLE_DB,
+    committed_user,
+    reauth_counters,
+    service_database_settings,
+)
 from tests.helpers import check_ok, client_for, make_settings
 
 pytestmark = SERVICES
@@ -286,7 +292,7 @@ async def test_s3_5_16_database_failing_inside_logout_is_a_500_and_changes_nothi
     method: str,
 ) -> None:
     async with api_client(db_connection) as http:
-        _, tokens = await _new_account(http)
+        email, tokens = await _new_account(http)
         monkeypatch.setattr(SessionRepository, method, _lost_connection)
         with caplog.at_level(logging.INFO):
             response = await http.post(
@@ -297,6 +303,8 @@ async def test_s3_5_16_database_failing_inside_logout_is_a_500_and_changes_nothi
     assert (response.status_code, still_in.status_code) == (500, 200)
     logged = "\n".join(JsonFormatter().format(r) for r in caplog.records)
     assert tokens["access_token"] not in logged
+    # Logout-all's right password: its slot is freed although the write failed (round 8, M1).
+    assert await reauth_counters(db, email) == [(0, 0)]
 
 
 async def test_s3_5_17_default_limits_are_asvs_level_2_at_the_boundaries(

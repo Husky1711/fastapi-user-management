@@ -115,3 +115,17 @@ async def test_s3_9_08_a_content_length_that_is_not_a_plain_number_is_counted_in
     big_body, big_sent = await _run(_scope(header), _feeding(big))
     assert (small_body, small_sent) == (small, [])
     assert (big_body, big_sent[0]["status"]) == (None, 413)
+
+
+async def test_s3_9_10_a_content_length_with_thousands_of_digits_is_413_not_500() -> None:
+    """Review round 8, L3: `int()` refuses strings over 4300 digits. A huge declared length
+    is over the limit without converting it; leading zeros don't make a small one huge."""
+
+    async def receive() -> Message:
+        raise AssertionError("the body must not be read")
+
+    huge_body, huge_sent = await _run(_scope("9" * 5000), receive)
+    small = b"x" * 8
+    padded_body, padded_sent = await _run(_scope("0" * 5000 + "8"), _feeding(small))
+    assert (huge_body, huge_sent[0]["status"]) == (None, 413)
+    assert (padded_body, padded_sent) == (small, [])

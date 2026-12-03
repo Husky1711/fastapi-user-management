@@ -1,17 +1,20 @@
 """Authentication: who is calling, and the flows that create and end sessions."""
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.client import ClientInfo
 from app.core.config import AuthSettings, JwtSettings, SessionStrategy, Settings
 from app.core.emails import InvalidEmail, normalize_email
 from app.core.errors import Conflict, Unauthorized, Unprocessable
+from app.core.logging import get_logger
 from app.core.security import (
     InvalidToken,
     check_password_rules,
@@ -29,6 +32,8 @@ from app.models import RevokeReason, User, UserSession, UserStatus
 from app.repositories import SessionRepository, UserRepository
 from app.repositories.sessions import ReauthCounters, ReauthOutcome
 from app.services import audit
+
+log = get_logger(__name__)
 
 
 class InvalidCredentials(Unauthorized):
@@ -387,7 +392,7 @@ class ReauthBusy(Conflict):
 
 
 Refusal = InvalidCredentials | InvalidToken | ReauthBusy
-REAUTH_BUSY = "auth.reauth_busy"
+REAUTH_BUSY = ReauthBusy.default_code
 
 
 async def verify_current_password(
@@ -518,6 +523,37 @@ async def _reauth_failed(
             await _end_for_reauth_failures(session, user.id, current.session_id, client, now)
 
 
+@asynccontextmanager
+async def slot_freed_on_error(
+    session: AsyncSession, current: CurrentUser, verified_hash: str | None, now: datetime
+) -> AsyncIterator[None]:
+    """Wrap the work between a successful re-entry and its committed write. If that work
+    fails, the write's rollback also undoes `lock_and_recheck`'s release, so the slot would
+    stay taken and later count as a wrong password (review round 8, M1): free it in a
+    separate unit of work, then re-raise. A cancelled task can't run this cleanup; its
+    slot expires after `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS` (ADR-0012)."""
+    try:
+        yield
+    except Exception:  # anything the write raised: re-raised unchanged below
+        if verified_hash is not None:
+            await _free_slot(session, current, now)
+        raise
+
+
+async def _free_slot(session: AsyncSession, current: CurrentUser, now: datetime) -> None:
+    try:
+        async with transaction(session):
+            await lock_user(session, current.user.id)
+            await SessionRepository(session).release_reauth(
+                user_id=current.user.id,
+                family_id=current.session_id,
+                now=now,
+                outcome=ReauthOutcome.REFUSED,
+            )
+    except SQLAlchemyError as error:  # the database is still failing: the timeout frees it
+        log.warning("freeing a re-entry slot failed", error=type(error).__name__)
+
+
 async def lock_and_recheck(
     session: AsyncSession, current: CurrentUser, verified_hash: str | None, now: datetime
 ) -> tuple[User | None, Refusal | None]:
@@ -560,7 +596,7 @@ async def logout(
         )
     sessions = SessionRepository(session)
     user_id = current.user.id
-    async with transaction(session):
+    async with slot_freed_on_error(session, current, verified, now), transaction(session):
         _, refusal = await lock_and_recheck(session, current, verified, now)
         if refusal is None and everywhere:
             await sessions.revoke_all(user_id=user_id, reason=RevokeReason.LOGOUT_ALL, now=now)

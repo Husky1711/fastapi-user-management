@@ -307,6 +307,8 @@ async def test_s3_6_15_database_failing_inside_a_password_change_changes_nothing
         200,
     )  # the whole change rolled back: old password and other devices still work
     assert new_password not in response.text
+    # The right password's slot is freed although the write failed (review round 8, M1).
+    assert await reauth_counters(db, email) == [(0, 0), (0, 0)]
 
 
 async def test_s3_6_16_ending_the_same_session_twice_is_404_the_second_time(
@@ -440,3 +442,37 @@ async def test_s3_6_20_a_locked_account_can_still_end_a_thiefs_sessions(
         thief_after = await http.get("/api/v1/me", headers=_bearer(thief))
     assert locked_login.status_code == 401  # the account is locked for logins
     assert (ended.status_code, thief_after.status_code) == (204, 401)
+
+
+@pytest.mark.parametrize("failing", ["revoke_others_write", "new_password_hash"])
+async def test_s3_6_22_typos_then_a_right_password_whose_write_fails_can_be_retried(
+    db: AsyncSession, db_connection: AsyncConnection, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    """Review round 8, M1: two typos, then the right password, but the write after it fails
+    (a database error, or hashing the new password). The slot it held is freed, so the
+    owner's immediate retry is checked (204), not refused as busy, and later never counts
+    as a wrong password."""
+    async with api_client(db_connection) as http:
+        email, (_phone, laptop) = await _account(http, devices=2)
+        if failing == "revoke_others_write":
+            path, right = "/api/v1/me/sessions/revoke-others", {"current_password": PASSWORD}
+            monkeypatch.setattr(SessionRepository, "revoke_all", _lost_connection)
+        else:
+            path = "/api/v1/me/password"
+            right = {"current_password": PASSWORD, "new_password": "Brand-New-Passw0rd-1"}
+            monkeypatch.setattr("app.services.me.hash_password", _hash_fails)
+        for typo in ("Typo-Number-0001", "Typo-Number-0002"):
+            body = {**right, "current_password": typo}
+            assert (await http.post(path, json=body, headers=_bearer(laptop))).status_code == 401
+        failed = await http.post(path, json=right, headers=_bearer(laptop))
+        after_failure = await reauth_counters(db, email)
+        monkeypatch.undo()
+        retry = await http.post(path, json=right, headers=_bearer(laptop))
+    assert failed.status_code == 500
+    assert after_failure == [(0, 0), (2, 0)]  # the typos kept, the right check's slot freed
+    assert retry.status_code == 204
+    assert await reauth_counters(db, email) == [(0, 0)]  # the phone is out; typos cleared
+
+
+async def _hash_fails(_: str) -> NoReturn:
+    raise RuntimeError("hash pool failed")

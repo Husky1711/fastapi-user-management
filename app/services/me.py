@@ -20,6 +20,7 @@ from app.services.auth import (
     CurrentUser,
     Refusal,
     lock_and_recheck,
+    slot_freed_on_error,
     verify_current_password,
 )
 
@@ -57,7 +58,7 @@ async def end_session(
             session, settings, current, current_password, client=client, now=now
         )
     ended = 0
-    async with transaction(session):
+    async with slot_freed_on_error(session, current, verified, now), transaction(session):
         _, refusal = await lock_and_recheck(session, current, verified, now)
         if refusal is None:
             ended = await SessionRepository(session).revoke_family(
@@ -87,7 +88,7 @@ async def end_other_sessions(
         verified = await verify_current_password(
             session, settings, current, current_password, client=client, now=now
         )
-    async with transaction(session):
+    async with slot_freed_on_error(session, current, verified, now), transaction(session):
         _, refusal = await lock_and_recheck(session, current, verified, now)
         if refusal is None:
             await SessionRepository(session).revoke_all(
@@ -144,14 +145,15 @@ async def change_password(
         failed_action=CHANGE_FAILED_ACTION,
         refused_action=CHANGE_REFUSED_ACTION,
     )
-    new_hash = await hash_password(new_password)
-    async with transaction(session):
-        user, refusal = await lock_and_recheck(session, current, stored_hash, now)
-        if user is not None and refusal is None:
-            await _replace_password(session, user, current.session_id, new_hash, now)
-        action = CHANGE_REFUSED_ACTION if refusal else "auth.password_changed"
-        actor = user.id if user is not None else None  # a removed user can't be referenced
-        audit.record(session, action=action, client=client, actor_user_id=actor)
+    async with slot_freed_on_error(session, current, stored_hash, now):
+        new_hash = await hash_password(new_password)
+        async with transaction(session):
+            user, refusal = await lock_and_recheck(session, current, stored_hash, now)
+            if user is not None and refusal is None:
+                await _replace_password(session, user, current.session_id, new_hash, now)
+            action = CHANGE_REFUSED_ACTION if refusal else "auth.password_changed"
+            actor = user.id if user is not None else None  # a removed user can't be referenced
+            audit.record(session, action=action, client=client, actor_user_id=actor)
     if refusal is not None:  # raised after the commit, so the "refused" audit entry is kept
         raise refusal
 

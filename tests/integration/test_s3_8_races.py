@@ -9,7 +9,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -617,7 +617,8 @@ async def test_s3_8_17_a_used_up_budget_always_ends_the_session(
     database failed, or the task was cancelled during Argon2), its slot stays taken; while
     it is fresh the next re-entry is "busy", and once it is older than
     `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS` it counts as a failure and the next re-entry ends
-    the session. A counter already at the limit ends it at once."""
+    the session (tested 1 µs before and exactly at the timeout, review round 8, L1). A
+    counter already at the limit ends it at once."""
     async with api_client(db_connection) as http:
         email, (stolen,) = await _account(http, devices=1)
         if how == "failure_not_recorded":
@@ -631,13 +632,17 @@ async def test_s3_8_17_a_used_up_budget_always_ends_the_session(
                 failed = await http.post(LOGOUT_ALL, json=body, headers=_bearer(stolen))
                 assert failed.status_code == 500
             monkeypatch.undo()
+            (row,) = await _session_rows(db, email)
+            assert row.reauth_reserved_at is not None
+            timeout = timedelta(seconds=AuthSettings().reauth_pending_timeout_seconds)
+            stale_at = row.reauth_reserved_at + timeout
+            just_before = stale_at - timedelta(microseconds=1)
+            monkeypatch.setattr(clock, "now", lambda: just_before)
             busy = await http.post(
                 LOGOUT_ALL, json={"current_password": PASSWORD}, headers=_bearer(stolen)
             )
             assert (busy.status_code, busy.json()["code"]) == (409, "auth.reauth_busy")
-            timeout = AuthSettings().reauth_pending_timeout_seconds
-            later = clock.now() + timedelta(seconds=timeout)  # exactly at the timeout: stale
-            monkeypatch.setattr(clock, "now", lambda: later)
+            monkeypatch.setattr(clock, "now", lambda: stale_at)  # exactly at the timeout
         else:
             await db.execute(
                 update(UserSession)
@@ -656,70 +661,202 @@ async def test_s3_8_17_a_used_up_budget_always_ends_the_session(
     assert (await _session_rows(db, email))[-1].revoked_reason == RevokeReason.REAUTH_FAILED
 
 
-REENTRY_ROUTES = ["end_other_device", "revoke_others"]
+# route: (owner's /me after, the 409 click retried once the first finished, counters after)
+DOUBLE_CLICKS = {
+    "end_other_device": (200, 404, [(0, 0)]),  # that device is already signed out
+    "revoke_others": (200, 204, [(0, 0)]),  # nothing left to end: still 204
+    "password": (200, 401, [(1, 0)]),  # the retried old password is now a wrong one
+    "logout_all": (401, 401, []),  # logout-all signs the owner out too, as asked
+}
 
 
-@pytest.mark.parametrize("route", REENTRY_ROUTES)
+def _double_click_request(
+    route: str, phone_family: uuid.UUID, current_password: str
+) -> tuple[str, dict[str, str]]:
+    body = {"current_password": current_password}
+    if route == "end_other_device":
+        return f"/api/v1/me/sessions/{phone_family}/revoke", body
+    if route == "revoke_others":
+        return "/api/v1/me/sessions/revoke-others", body
+    if route == "password":
+        return PASSWORD_ROUTE, {**body, "new_password": OWNER_PASSWORD}
+    return LOGOUT_ALL, body
+
+
+@pytest.mark.parametrize("route", list(DOUBLE_CLICKS))
 async def test_s3_8_18_a_double_clicked_right_password_after_two_typos_keeps_the_owner_in(
     db_engine: AsyncEngine, pooled_app: FastAPI, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    """Review round 7, H1: two typos, then the right password sent twice at once. The first
-    click takes the last slot; the second finds it taken by a check still running and is
-    told to retry (409), not signed out. The first then succeeds and clears the typos."""
+    """Review round 7, H1 (all four routes and the retry since round 8): two typos, then the
+    right password sent twice at once. The first click takes the last slot; the second finds
+    it taken by a check still running and is told to retry (409), not signed out. The first
+    then succeeds and clears the typos; the 409 click retried afterwards gets a real answer."""
+    owner_expected, retry_expected, counters_expected = DOUBLE_CLICKS[route]
     password_hash = await security.hash_password(PASSWORD)
     async with committed_user(db_engine, password_hash) as email, client_for(pooled_app) as http:
         owner, phone = (await _login(http, email)).json(), (await _login(http, email)).json()
-        path = {
-            "end_other_device": f"/api/v1/me/sessions/{await _family_of(http, phone)}/revoke",
-            "revoke_others": "/api/v1/me/sessions/revoke-others",
-        }[route]
+        phone_family = await _family_of(http, phone)
         for typo in ("Typo-Number-0001", "Typo-Number-0002"):
-            body = {"current_password": typo}
+            path, body = _double_click_request(route, phone_family, typo)
             assert (await http.post(path, json=body, headers=_bearer(owner))).status_code == 401
         gate = Gate()
         monkeypatch.setattr(
             "app.services.auth.verify_password", gate.wrap(security.verify_password, after=False)
         )
-        right = {"current_password": PASSWORD}
+        path, right = _double_click_request(route, phone_family, PASSWORD)
         first_click = http.post(path, json=right, headers=_bearer(owner))
         async with paused_request(gate, first_click) as first:  # inside Argon2
             second = await http.post(path, json=right, headers=_bearer(owner))
+        retried = await http.post(path, json=right, headers=_bearer(owner))
         owner_after = await http.get("/api/v1/me", headers=_bearer(owner))
         phone_after = await http.get("/api/v1/me", headers=_bearer(phone))
         async with AsyncSession(db_engine) as session:
             counters = await reauth_counters(session, email)
     assert (second.status_code, second.json()["code"]) == (409, "auth.reauth_busy")
     assert first.result().status_code == 204
-    assert (owner_after.status_code, phone_after.status_code) == (200, 401)
-    assert counters == [(0, 0)]  # typos cleared, both slots released
+    assert (owner_after.status_code, phone_after.status_code) == (owner_expected, 401)
+    assert retried.status_code == retry_expected
+    assert counters == counters_expected
+
+
+async def _reserved_at(engine: AsyncEngine, email: str) -> list[datetime | None]:
+    """`reauth_reserved_at` of every row of the user's sessions, oldest first."""
+    async with AsyncSession(engine) as session:
+        rows = await session.execute(
+            select(UserSession.reauth_reserved_at)
+            .join(User, User.id == UserSession.user_id)
+            .where(User.email == email)
+            .order_by(UserSession.created_at, UserSession.id)
+        )
+        return list(rows.scalars())
 
 
 async def test_s3_8_19_a_refresh_racing_a_reservation_carries_the_slot_over(
     db_engine: AsyncEngine, pooled_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review round 6/7, L6: a re-entry reserves its slot under the user lock while a refresh
-    of the same session waits for that lock. The refresh copies the reserved slot to the new
-    row, and the wrong password, checked afterwards, is recorded on the new row."""
-    gate = Gate()
-    reserve = gate.wrap(SessionRepository.reserve_reauth, after=True)
+    """Review round 6/7, L6 (made to discriminate in round 8, M2): a wrong re-entry holds
+    the user lock right after reserving its slot while a refresh of the same session queues
+    on that lock; the re-entry then waits inside Argon2. The refresh copies the running
+    check to the new row: (0 failures, 1 running) and the same reservation time. Released,
+    the failure is recorded on the new row."""
+    reserved, checking = Gate(), Gate()
+    reserve = reserved.wrap(SessionRepository.reserve_reauth, after=True)
     monkeypatch.setattr(SessionRepository, "reserve_reauth", reserve)
+    verify = checking.wrap(security.verify_password, after=False)
+    monkeypatch.setattr("app.services.auth.verify_password", verify)
     password_hash = await security.hash_password(PASSWORD)
     async with committed_user(db_engine, password_hash) as email, client_for(pooled_app) as http:
         stolen = (await _login(http, email)).json()
         guess = {"current_password": "Wrong-Guess-01"}
-        reauth = http.post(LOGOUT_ALL, json=guess, headers=_bearer(stolen))
-        async with paused_request(gate, reauth) as guessed:  # slot reserved, lock still held
-            refreshing = asyncio.ensure_future(
-                http.post(REFRESH, json={"refresh_token": stolen["refresh_token"]})
-            )
-            await _wait_until_queued_on_the_user_lock(db_engine)
-        rotated = await refreshing
+        guessing = asyncio.ensure_future(http.post(LOGOUT_ALL, json=guess, headers=_bearer(stolen)))
+        try:
+            async with asyncio.timeout(WAIT_LIMIT_SECONDS):
+                await reserved.reached.wait()  # slot reserved, user lock still held
+                refreshing = asyncio.ensure_future(
+                    http.post(REFRESH, json={"refresh_token": stolen["refresh_token"]})
+                )
+                await _wait_until_queued_on_the_user_lock(db_engine)
+                reserved.release.set()
+                await checking.reached.wait()  # the guess is inside Argon2
+                rotated = await refreshing
+                async with AsyncSession(db_engine) as session:
+                    while_checking = await reauth_counters(session, email, live_only=False)
+                times = await _reserved_at(db_engine, email)
+        finally:
+            reserved.release.set()
+            checking.release.set()
+            async with asyncio.timeout(WAIT_LIMIT_SECONDS):
+                guessed = await guessing
         async with AsyncSession(db_engine) as session:
-            counters = await reauth_counters(session, email)
-            every_row = await reauth_counters(session, email, live_only=False)
-    assert (guessed.result().status_code, rotated.status_code) == (401, 200)
-    assert counters == [(1, 0)]  # the failure landed on the refreshed row
-    assert len(every_row) == 2
+            after = await reauth_counters(session, email)
+    assert (guessed.status_code, rotated.status_code) == (401, 200)
+    assert while_checking == [(0, 1), (0, 1)]  # old (rotated) row and its successor
+    assert times[0] is not None
+    assert times[1] == times[0]  # the reservation time is carried too
+    assert after == [(1, 0)]  # the failure landed on the successor
+
+
+async def test_s3_8_21_a_thief_holding_every_slot_gets_none_back_by_refreshing(
+    db_engine: AsyncEngine, pooled_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review round 8, M2: three wrong guesses held inside Argon2, then a refresh with the
+    stolen refresh token: the new tokens' session still has no free slot (409). Released,
+    the three fail and the refreshed session ends too."""
+    held, release = asyncio.Event(), asyncio.Event()
+    calls: list[str] = []
+    real_verify = security.verify_password
+
+    async def holding_verify(stored_hash: str, password: str) -> bool:
+        calls.append(password)
+        if len(calls) == 3:
+            held.set()
+        await release.wait()
+        return await real_verify(stored_hash, password)
+
+    password_hash = await security.hash_password(PASSWORD)
+    async with committed_user(db_engine, password_hash) as email, client_for(pooled_app) as http:
+        stolen = (await _login(http, email)).json()
+        monkeypatch.setattr("app.services.auth.verify_password", holding_verify)
+        guesses = [
+            asyncio.ensure_future(
+                http.post(
+                    LOGOUT_ALL, json={"current_password": f"Wrong-{n}"}, headers=_bearer(stolen)
+                )
+            )
+            for n in range(3)
+        ]
+        try:
+            async with asyncio.timeout(WAIT_LIMIT_SECONDS):
+                await held.wait()
+                refresh = {"refresh_token": stolen["refresh_token"]}
+                rotated = (await http.post(REFRESH, json=refresh)).json()
+                fourth = await http.post(
+                    LOGOUT_ALL, json={"current_password": PASSWORD}, headers=_bearer(rotated)
+                )
+        finally:
+            release.set()
+            async with asyncio.timeout(WAIT_LIMIT_SECONDS):
+                answers = await asyncio.gather(*guesses)
+        after = await http.get("/api/v1/me", headers=_bearer(rotated))
+        again = await http.post(REFRESH, json={"refresh_token": rotated["refresh_token"]})
+    assert (fourth.status_code, fourth.json()["code"]) == (409, "auth.reauth_busy")
+    assert len(calls) == 3  # the fourth was never checked
+    assert [a.status_code for a in answers] == [401, 401, 401]
+    assert (after.status_code, again.status_code) == (401, 401)
+
+
+async def test_s3_8_22_a_check_reporting_back_after_it_was_declared_stale_errs_strict(
+    db_engine: AsyncEngine, pooled_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review round 8, L2, accepted and pinned (ADR-0012): a wrong guess outlives the
+    timeout inside Argon2; the next re-entry counts it as a failure, and when it finally
+    reports back it is counted again. Two real wrong guesses end the session: stricter,
+    never in a thief's favour. Step 4 bounds the Argon2 queue so checks can't run that long."""
+    gate = Gate()
+    monkeypatch.setattr(
+        "app.services.auth.verify_password", gate.wrap(security.verify_password, after=False)
+    )
+    password_hash = await security.hash_password(PASSWORD)
+    async with committed_user(db_engine, password_hash) as email, client_for(pooled_app) as http:
+        stolen = (await _login(http, email)).json()
+        slow = http.post(LOGOUT_ALL, json={"current_password": "Wrong-1"}, headers=_bearer(stolen))
+        async with paused_request(gate, slow) as slow_guess:
+            (reserved_at,) = await _reserved_at(db_engine, email)
+            assert reserved_at is not None
+            later = reserved_at + timedelta(seconds=AuthSettings().reauth_pending_timeout_seconds)
+            monkeypatch.setattr(clock, "now", lambda: later)
+            body = {"current_password": "Wrong-2"}
+            second = await http.post(LOGOUT_ALL, json=body, headers=_bearer(stolen))
+            async with AsyncSession(db_engine) as session:
+                before_late_report = await reauth_counters(session, email)
+        after = await http.get("/api/v1/me", headers=_bearer(stolen))
+        async with AsyncSession(db_engine) as session:
+            rows = await _session_rows(session, email)
+    assert second.status_code == 401
+    assert before_late_report == [(2, 0)]  # the stale one, and the second guess
+    assert slow_guess.result().status_code == 401
+    assert after.status_code == 401
+    assert rows[-1].revoked_reason == RevokeReason.REAUTH_FAILED
 
 
 async def test_s3_8_20_an_expired_session_is_refused_without_ending_it_as_a_failure(
