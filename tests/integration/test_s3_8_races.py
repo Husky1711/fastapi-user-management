@@ -729,7 +729,7 @@ async def test_s3_8_20_an_expired_session_is_refused_without_ending_it_as_a_fail
     reservation is refused as over, not revoked or audited as ended after failures."""
     signed = await signed_in(db)
     current = auth.CurrentUser(user=signed.user, session_id=signed.session.family_id)
-    with pytest.raises(auth.InvalidToken):
+    with pytest.raises(security.InvalidToken):
         await auth.verify_current_password(
             db,
             make_settings(),

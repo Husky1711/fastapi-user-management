@@ -286,7 +286,7 @@ jobs:
           test "$(post /auth/refresh "{\"refresh_token\":\"$stolen_refresh\"}")" = 401
           # ...and the owner is not locked out: the account still logs in with its password.
           login
-      - name: "3.9-08 Oversized bodies get 413 on the real server (declared and chunked)"
+      - name: "3.9-09 Oversized bodies get 413 on the real server (declared and chunked)"
         run: |
           api=http://localhost:8000/api/v1
           head -c 70000 /dev/zero | tr '\0' 'x' > big.txt

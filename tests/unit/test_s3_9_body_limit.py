@@ -80,7 +80,7 @@ def _feeding(body: bytes, chunk: int = 16) -> Receive:
     return receive
 
 
-async def test_s3_9_05_a_declared_length_over_the_limit_is_refused_without_reading() -> None:
+async def test_s3_9_06_a_declared_length_over_the_limit_is_refused_without_reading() -> None:
     """Review round 7, L1: the Content-Length path, not the counting one, refuses it."""
 
     async def receive() -> Message:
@@ -93,7 +93,7 @@ async def test_s3_9_05_a_declared_length_over_the_limit_is_refused_without_readi
 
 @pytest.mark.parametrize("declared", [True, False])
 @pytest.mark.parametrize(("size", "allowed"), [(LIMIT, True), (LIMIT + 1, False)])
-async def test_s3_9_06_exactly_the_limit_passes_and_one_byte_more_is_refused(
+async def test_s3_9_07_exactly_the_limit_passes_and_one_byte_more_is_refused(
     declared: bool, size: int, allowed: bool
 ) -> None:
     payload = b"x" * size
@@ -105,7 +105,7 @@ async def test_s3_9_06_exactly_the_limit_passes_and_one_byte_more_is_refused(
 
 
 @pytest.mark.parametrize("header", ["²", "abc", "-1", "1e3", " 12", ""])
-async def test_s3_9_07_a_content_length_that_is_not_a_plain_number_is_counted_instead(
+async def test_s3_9_08_a_content_length_that_is_not_a_plain_number_is_counted_instead(
     header: str,
 ) -> None:
     """Review round 7, L2: "²" passes `str.isdigit` but not `int`; such headers fall through
