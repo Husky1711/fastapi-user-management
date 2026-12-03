@@ -39,7 +39,7 @@ _COUNTER_COLUMNS = (
 )
 
 
-def _counters(row: Row[tuple[int, int, datetime | None]] | None) -> ReauthCounters | None:
+def _counters(row: Row[int, int, datetime | None] | None) -> ReauthCounters | None:
     return None if row is None else ReauthCounters(row[0], row[1], row[2])
 
 
@@ -142,12 +142,13 @@ class SessionRepository(Repository):
     async def reserve_reauth(
         self, *, user_id: UUID, family_id: UUID, now: datetime, failures: int, pending: int
     ) -> None:
-        """Record a new reservation (counters already decided by the caller under the lock).
-        `reauth_reserved_at` never moves back, even if this request's `now` is older than a
-        reservation made while it waited for the lock (GREATEST ignores NULL)."""
-        newest = func.greatest(UserSession.reauth_reserved_at, now)
-        values = {"reauth_failures": failures, "reauth_pending": pending + 1}
-        await self._set_reauth(user_id, family_id, now, {**values, "reauth_reserved_at": newest})
+        """Record a new reservation (counters already decided by the caller under the lock)."""
+        await self._set_reauth(
+            user_id,
+            family_id,
+            now,
+            {"reauth_failures": failures, "reauth_pending": pending + 1, "reauth_reserved_at": now},
+        )
 
     async def release_reauth(
         self, *, user_id: UUID, family_id: UUID, now: datetime, outcome: ReauthOutcome

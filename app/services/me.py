@@ -11,7 +11,6 @@ from app.core.config import Settings
 from app.core.errors import NotFound, Unprocessable
 from app.core.pagination import PaginationParams
 from app.core.security import check_password_rules, hash_password
-from app.infra.database import transaction
 from app.models import RevokeReason, User, UserSession
 from app.repositories import SessionRepository, Slice
 from app.services import audit
@@ -19,8 +18,9 @@ from app.services.auth import (
     REAUTH_REFUSED,
     CurrentUser,
     Refusal,
+    free_reauth_slot,
     lock_and_recheck,
-    slot_freed_on_error,
+    reentry_write,
     verify_current_password,
 )
 
@@ -58,7 +58,7 @@ async def end_session(
             session, settings, current, current_password, client=client, now=now
         )
     ended = 0
-    async with slot_freed_on_error(session, current, verified, now), transaction(session):
+    async with reentry_write(session, current, verified, now):
         _, refusal = await lock_and_recheck(session, current, verified, now)
         if refusal is None:
             ended = await SessionRepository(session).revoke_family(
@@ -88,7 +88,7 @@ async def end_other_sessions(
         verified = await verify_current_password(
             session, settings, current, current_password, client=client, now=now
         )
-    async with slot_freed_on_error(session, current, verified, now), transaction(session):
+    async with reentry_write(session, current, verified, now):
         _, refusal = await lock_and_recheck(session, current, verified, now)
         if refusal is None:
             await SessionRepository(session).revoke_all(
@@ -145,15 +145,18 @@ async def change_password(
         failed_action=CHANGE_FAILED_ACTION,
         refused_action=CHANGE_REFUSED_ACTION,
     )
-    async with slot_freed_on_error(session, current, stored_hash, now):
+    try:
         new_hash = await hash_password(new_password)
-        async with transaction(session):
-            user, refusal = await lock_and_recheck(session, current, stored_hash, now)
-            if user is not None and refusal is None:
-                await _replace_password(session, user, current.session_id, new_hash, now)
-            action = CHANGE_REFUSED_ACTION if refusal else "auth.password_changed"
-            actor = user.id if user is not None else None  # a removed user can't be referenced
-            audit.record(session, action=action, client=client, actor_user_id=actor)
+    except Exception:  # the check succeeded but nothing will be written: free its slot
+        await free_reauth_slot(session, current.user.id, current.session_id, now)
+        raise
+    async with reentry_write(session, current, stored_hash, now):
+        user, refusal = await lock_and_recheck(session, current, stored_hash, now)
+        if user is not None and refusal is None:
+            await _replace_password(session, user, current.session_id, new_hash, now)
+        action = CHANGE_REFUSED_ACTION if refusal else "auth.password_changed"
+        actor = user.id if user is not None else None  # a removed user can't be referenced
+        audit.record(session, action=action, client=client, actor_user_id=actor)
     if refusal is not None:  # raised after the commit, so the "refused" audit entry is kept
         raise refusal
 

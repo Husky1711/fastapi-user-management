@@ -32,8 +32,10 @@ account was locked. Step 3 review round 5 found two problems:
    write refused by the re-check only frees the slot. If the work after a right password
    fails (the write's database error, or hashing a new password), the rollback would undo
    that release, so the slot is freed again in a separate unit of work before the error is
-   re-raised (`slot_freed_on_error`, review round 8): a failed write never later counts as a
-   wrong password, and the owner's retry is checked at once.
+   re-raised (`reentry_write`, `free_reauth_slot`, review round 8): a failed write never
+   later counts as a wrong password, and the owner's retry is checked at once. A failing
+   *commit* is not freed again, because the release may already be applied and a second
+   one could free another running check's slot; that case falls back to the timeout.
 3. **A full budget with checks still running is "busy", not a failure.** The reservation
    answers 409 `auth.reauth_busy` (audited) and the session stays. This is the owner's
    double-click: two typos, then the right password sent twice at once must not sign the
@@ -75,8 +77,9 @@ account was locked. Step 3 review round 5 found two problems:
   release also takes a newer check's slot, floored at zero). This can only end a session
   sooner, never give an extra guess, and needs Argon2 to take longer than the timeout,
   which step 4's bounded hash queue prevents (pinned by test 3.8-22). The reservation time
-  is taken from the app clock and never moves back; instances whose clocks differ by more
-  than the timeout would make the same strict error, so instances must run NTP.
+  is the request's start on the app clock (it can be older than an earlier reservation by
+  one lock wait, which only makes a slot stale sooner); instances whose clocks differ by
+  more than the timeout would make the same strict error, so instances must run NTP.
 - A session that expired (but was not revoked) by the time of the reservation is refused
   as over (401 `auth.invalid_token`), not ended as a re-entry failure.
 - All three columns are carried over a refresh rotation, so refreshing neither restores the

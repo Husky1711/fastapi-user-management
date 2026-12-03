@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.client import ClientInfo
@@ -524,33 +524,41 @@ async def _reauth_failed(
 
 
 @asynccontextmanager
-async def slot_freed_on_error(
+async def reentry_write(
     session: AsyncSession, current: CurrentUser, verified_hash: str | None, now: datetime
 ) -> AsyncIterator[None]:
-    """Wrap the work between a successful re-entry and its committed write. If that work
-    fails, the write's rollback also undoes `lock_and_recheck`'s release, so the slot would
-    stay taken and later count as a wrong password (review round 8, M1): free it in a
-    separate unit of work, then re-raise. A cancelled task can't run this cleanup; its
-    slot expires after `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS` (ADR-0012)."""
+    """The write after a re-entry, as one `transaction`. If the block raises, its rollback
+    also undoes `lock_and_recheck`'s release, so the slot would stay taken and later count
+    as a wrong password (review round 8, M1): it is freed again in a separate unit of work,
+    then the error is re-raised. A failing *commit* is not freed again: the release may
+    have been applied, and a second one could free another check's slot; that slot (if
+    any) expires after `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS`, as does a cancelled task's."""
+    ids = (current.user.id, current.session_id)  # read now: a rollback may expire the user
+    block_failed = False
     try:
-        yield
-    except Exception:  # anything the write raised: re-raised unchanged below
-        if verified_hash is not None:
-            await _free_slot(session, current, now)
+        async with transaction(session):
+            try:
+                yield
+            except Exception:  # noted, then re-raised unchanged
+                block_failed = True
+                raise
+    except Exception:  # re-raised unchanged below
+        if block_failed and verified_hash is not None:
+            await free_reauth_slot(session, *ids, now)
         raise
 
 
-async def _free_slot(session: AsyncSession, current: CurrentUser, now: datetime) -> None:
+async def free_reauth_slot(
+    session: AsyncSession, user_id: UUID, family_id: UUID, now: datetime
+) -> None:
+    """Free a re-entry slot whose check succeeded but whose write never happened."""
     try:
         async with transaction(session):
-            await lock_user(session, current.user.id)
+            await lock_user(session, user_id)
             await SessionRepository(session).release_reauth(
-                user_id=current.user.id,
-                family_id=current.session_id,
-                now=now,
-                outcome=ReauthOutcome.REFUSED,
+                user_id=user_id, family_id=family_id, now=now, outcome=ReauthOutcome.REFUSED
             )
-    except SQLAlchemyError as error:  # the database is still failing: the timeout frees it
+    except Exception as error:  # never replace the caller's error; the timeout frees it
         log.warning("freeing a re-entry slot failed", error=type(error).__name__)
 
 
@@ -596,7 +604,7 @@ async def logout(
         )
     sessions = SessionRepository(session)
     user_id = current.user.id
-    async with slot_freed_on_error(session, current, verified, now), transaction(session):
+    async with reentry_write(session, current, verified, now):
         _, refusal = await lock_and_recheck(session, current, verified, now)
         if refusal is None and everywhere:
             await sessions.revoke_all(user_id=user_id, reason=RevokeReason.LOGOUT_ALL, now=now)
