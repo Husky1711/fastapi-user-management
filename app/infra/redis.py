@@ -19,7 +19,8 @@ def create_redis(settings: RedisSettings) -> Redis:
         socket_timeout=5,
         health_check_interval=30,
     )
-    return Redis(connection_pool=pool)
+    # from_pool: the client owns the pool, so aclose() also closes its connections.
+    return Redis.from_pool(pool)
 
 
 async def ping_redis(client: Redis) -> None:
