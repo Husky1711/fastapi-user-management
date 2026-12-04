@@ -524,6 +524,8 @@ async def test_s3_6_23_when_freeing_the_slot_also_fails_the_original_error_stand
     warning = next(r for r in caplog.records if r.getMessage() == "freeing a re-entry slot failed")
     fields = vars(warning)["structured_fields"]  # app.core.logging keeps fields here
     assert (fields["error"], str(fields["session_id"])) == ("RuntimeError", laptop_id)
+    owner = (await db.execute(select(User).where(User.email == email))).scalar_one()
+    assert fields["user_id"] == str(owner.id)
     assert "the cleanup failed" not in caplog.text  # the type only, no message text
     assert len(calls) == 2
     assert await reauth_counters(db, email) == [(0, 0), (0, 1)]  # held until the timeout
@@ -543,6 +545,7 @@ async def test_s3_6_24_a_write_failing_when_its_savepoint_closes_frees_the_slot(
     db: AsyncSession,
     db_connection: AsyncConnection,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     route: str,
     failing: str,
 ) -> None:
@@ -558,11 +561,16 @@ async def test_s3_6_24_a_write_failing_when_its_savepoint_closes_frees_the_slot(
             body = {**right, "current_password": typo}
             assert (await http.post(path, json=body, headers=_bearer(laptop))).status_code == 401
         _break_at_flush(monkeypatch, failing)
-        failed = await http.post(path, json=right, headers=_bearer(laptop))
+        with caplog.at_level(logging.ERROR):
+            failed = await http.post(path, json=right, headers=_bearer(laptop))
         after_failure = await reauth_counters(db, email)
         monkeypatch.undo()
         retry = await http.post(path, json=right, headers=_bearer(laptop))
     assert failed.status_code == 500
+    assert "unhandled exception" in caplog.text
+    # No statement parameters in the error log: no password hash, no new password (round 10).
+    assert "$argon2" not in caplog.text
+    assert "Brand-New-Passw0rd-1" not in caplog.text
     assert after_failure == [(0, 0), (2, 0)]  # the typos kept, the right check's slot freed
     assert retry.status_code == 204
     assert await reauth_counters(db, email) == ([] if route == "logout_all" else [(0, 0)])

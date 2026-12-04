@@ -6,7 +6,6 @@ be blocked by the database, the test waits until PostgreSQL reports it waiting o
 """
 
 import asyncio
-import contextlib
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -891,9 +890,10 @@ async def test_s3_8_23_a_request_cancelled_during_its_write_leaves_its_slot_to_t
     db_engine: AsyncEngine, pooled_app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Review round 9 (missing scenario), accepted and pinned (ADR-0012): the right
-    password was checked, then the request is cancelled (client gone) during its write.
-    Cleanup can't run in a cancelled task, so the slot stays held until the timeout; the
-    write is rolled back, and the owner's immediate retry still works."""
+    password was checked, then the request is cancelled during its write (server shutdown;
+    a client disconnect doesn't cancel handlers). By choice `CancelledError` isn't caught,
+    so the slot stays held until the timeout; the write is rolled back, and the owner's
+    immediate retry still works."""
     gate = Gate()
     password_hash = await security.hash_password(PASSWORD)
     async with committed_user(db_engine, password_hash) as email, client_for(pooled_app) as http:
@@ -906,9 +906,10 @@ async def test_s3_8_23_a_request_cancelled_during_its_write_leaves_its_slot_to_t
         try:
             async with asyncio.timeout(WAIT_LIMIT_SECONDS):
                 await gate.reached.wait()  # checked, inside the write, holding the user lock
-                request.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await request
+            request.cancel()
+            # Wait outside any suppress, so a hang fails here as a timeout (round 10, L4).
+            done, _ = await asyncio.wait({request}, timeout=WAIT_LIMIT_SECONDS)
+            assert done == {request}
         finally:
             gate.release.set()
         async with AsyncSession(db_engine) as session:
