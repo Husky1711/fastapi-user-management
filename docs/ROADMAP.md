@@ -160,16 +160,16 @@ current session; `settings` NameError; role/org trusted from JWT claims; hard-co
 
 **Goal:** correct, cheap, shared rate limiting.
 
-- [ ] GCRA in one Lua script: atomic, O(1) memory per key, one Redis round trip per check
-- [ ] Policies in settings: per IP global, per IP per route, per user per route; per-email limit on login
-- [ ] `rate_limit("login")` dependency; standard `RateLimit-*` and `Retry-After` headers
-- [ ] Fail closed for auth routes, open for others (configurable); no per-request `PING`
-- [ ] Use `SCAN`/key sets, never `KEYS`
-- [ ] Tests with real Redis: burst, steady rate, reset, concurrency, Redis down
-- [ ] Limits on every password-checking route (`/auth/login`, `/me/password`, `/auth/logout-all`, `/me/sessions/revoke-others`, `/me/sessions/{id}/revoke`) and on `/auth/refresh`. Signed-in re-entries already have a per-session budget (ADR-0012); what's left is the anonymous login lockout used to keep an owner out of logging in: per-IP and per-IP-per-email limits checked before the account counter, so one source can't keep re-locking an account (from step 3 audit and review round 5, M1)
+- [x] GCRA in one Lua script: atomic, O(1) memory per key, one Redis round trip per check
+- [x] Policies in settings: per IP global, per IP per route, per user per route; per-email limit on login
+- [x] `rate_limit("login")` dependency; standard `RateLimit-*` and `Retry-After` headers
+- [x] Fail closed for auth routes, open for others (configurable); no per-request `PING`
+- [x] Use `SCAN`/key sets, never `KEYS`
+- [x] Tests with real Redis: burst, steady rate, reset, concurrency, Redis down
+- [x] Limits on every password-checking route (`/auth/login`, `/me/password`, `/auth/logout-all`, `/me/sessions/revoke-others`, `/me/sessions/{id}/revoke`) and on `/auth/refresh`. Signed-in re-entries already have a per-session budget (ADR-0012); what's left is the anonymous login lockout used to keep an owner out of logging in: per-IP and per-IP-per-email limits checked before the account counter, so one source can't keep re-locking an account (from step 3 audit and review round 5, M1)
 - [ ] Security audit: include step 3's deferred audit units (the `transaction()` UnitOfWork contract across all callers; the late audit-row flush on the re-entry reservation and wrong-password paths; four re-entry units whose evidence predates 75ac263; see step 3 report, gate check 6)
-- [ ] Bound the Argon2 work queue (fast 503 when full) so unauthenticated floods can't starve signed-in users' password checks (from step 3 security audit run 2); keep the longest queued check under `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS`, so a re-entry is never reported after it was declared stale (ADR-0012, step 3 review round 8, L2; test 3.8-22)
-- [ ] Per-IP limits on signup and login that make the signup-then-login account probe slow (from step 3 review round 2, M3; closed for good in step 6)
+- [x] Bound the Argon2 work queue (fast 503 when full) so unauthenticated floods can't starve signed-in users' password checks (from step 3 security audit run 2); keep the longest queued check under `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS`, so a re-entry is never reported after it was declared stale (ADR-0012, step 3 review round 8, L2; test 3.8-22)
+- [x] Per-IP limits on signup and login that make the signup-then-login account probe slow (from step 3 review round 2, M3; closed for good in step 6)
 
 **Fixes from review:** same-second requests counted once; rejected requests recorded;
 swallowed per-user 429; O(n) memory per key; up to 8 Redis round trips per request; `KEYS`

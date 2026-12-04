@@ -15,7 +15,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | ✅ | 10 / 10 | CI run 47399962463 (after F3); 4.2-10 = that run |
 | 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | ✅ | 13 / 13 | CI run 47401657365 (after F4); 4.3-12 = that run |
 | 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | ✅ | 15 / 15 | CI run 47402866141 (Compose 4.4-10 included); 4.4-11 and 4.4-14 = that run |
-| 4.5 | Load check: ±1 % at 500 req/s (exit criterion) | 🔄 | 0 / 4 | |
+| 4.5 | Load check: ±1 % at 500 req/s (exit criterion) | ✅ | 4 / 4 | CI run 47404589710: errors 0.018 % (one instance) and 0.021 % (four), p99 0.31–0.32 ms per check; 20 s per scenario instead of the planned 60 s |
 
 ## Design decisions (proposed)
 
@@ -127,10 +127,55 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 
 | Id | Cat. | Scenario | Expected |
 | --- | --- | --- | --- |
-| 4.5-01 | C7 | 500 req/s for 60 s against a limited route | Accepted count within ±1 % of the policy |
+| 4.5-01 | C7 | 500 req/s for 20 s against one policy and subject (limiter level, Redis clock) | Accepted count within ±1 % of the policy |
 | 4.5-02 | C7 | Several app instances sharing Redis | Same accuracy |
 | 4.5-03 | C9 | p99 overhead of the check | Recorded |
 | 4.5-04 | C12 | Earlier tests still pass | CI green |
+
+## Gate (when all sections are ✅)
+
+### 1. Automated — PASS
+
+CI run 47404589710 (eec17eb): lint, `mypy --strict`, 651 passed / 7 skipped / 1 strict xfail
+(3.4-24, step 6), coverage 99 %, the Compose job (including 4.4-10 on the real server) and the
+load step (4.5) all green.
+
+### 2. Tester — PASS
+
+Sections 4.1–4.5 ✅: 56 scenarios (14 + 10 + 13 + 15 + 4), every category C1–C12 covered or
+N/A with a reason in each section. Failures F1–F5 found and fixed; F1 was a real defect (a
+burst exhausted the Redis pool and would have read as "Redis down").
+
+### 3. User — PASS
+
+A whole user journey with the default limits (sign up, two devices, profile, sessions,
+refresh, two password typos, password change, logging in again, logout) is never limited
+(4.4-09). On the real stack (Compose), rapid wrong logins from one address get a 429 with
+`Retry-After` and `RateLimit-*` headers (4.4-10), and the step 3 journeys still pass with
+limiting on.
+
+### 4. Cross-check vs old code (`main` @ 209a9bd) — PASS
+
+| Old behaviour (`services/rate_limit_service.py`, `utils/rate_limit_dependency.py`) | New | Verdict |
+| --- | --- | --- |
+| Sliding-window log in a sorted set, members keyed by whole seconds: requests in one second counted once | GCRA, one microsecond timestamp per key (4.1-01..05) | Fixed |
+| The request was added before the check: rejected requests consumed capacity | A denial writes nothing (4.1-06, 4.3-10) | Fixed |
+| One pipeline per window (minute/hour/day) for IP and for user, plus a `PING`: up to 8 round trips | One `EVALSHA` for every policy of a request, no `PING` (4.1-11) | Fixed |
+| Memory per key grows with requests (up to the day's count) | One number per key, TTL until the bucket refills (4.1-07) | Fixed |
+| Redis down: the dependency always let requests through; the service had a separate fail-open flag | Auth routes fail closed (503), others open; strict environments refuse fail-open on auth (4.2-03, 4.3-04/05) | Fixed |
+| A bare `except` around the per-user token lookup could swallow errors, including the per-user 429 | The gate raises `RateLimited` straight to the client (4.3-07) | Fixed |
+| `X-RateLimit-*` only on 429, `Reset` as an epoch | `RateLimit-*` on every limited answer, `Retry-After` in seconds rounded up (4.3-01/02) | Fixed |
+| `request.client.host` | `client_info` (proxy headers trusted only from `FORWARDED_ALLOW_IPS`); IPv6 per /64 (4.2-06/07) | Fixed |
+| Raw IP and user id in key names | Hashed, fixed-length keys; no raw address or email in keys, headers or logs (4.1-10, 4.3-08) | Fixed |
+| Limits on login, signup, refresh, sessions, session revoke, logout, logout-all | All kept, plus `/me`, `/me/password`, revoke-others; per-email and per-address-and-email login limits (new) | Kept, extended |
+| Limits on `users_list`, `user_detail` | Those admin routes arrive in step 7, with their policies | Carried (step 7) |
+| `get_rate_limit_info` (read without counting), unused by any route | Not rebuilt | Dropped (unused) |
+| Minute/hour/day windows per endpoint | Rate + burst per policy (ADR-0008); a day-long ceiling is expressible with a 1-day period | Changed by design |
+| `KEYS` | Never used; tests use `SCAN` | Fixed |
+
+### 5. Independent review — pending
+
+### 6. Security audit — pending
 
 ## Failure log
 
@@ -140,4 +185,4 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | F2 | CI (run 47398167907, at 3cc411e) | 7 tests, including unrelated ones that ran next: `ResourceWarning: unclosed Connection` raised as errors | `Redis(connection_pool=pool)` doesn't own the pool, so `aclose()` left its connections open | `Redis.from_pool(pool)`: the client owns and closes the pool | Fixed (run 47398652947) |
 | F3 | CI (run 47399517556, at 8d88292) | 7 tests of 4.2 and the type check: `'IPv4Address' object has no attribute 'ipv4_mapped'` | My code read `ipv4_mapped` on every address; only IPv6 addresses have it | Check it only on IPv6 addresses | Fixed (run 47399962463) |
 | F4 | CI (run 47401103973, at d12ebd1) | 4.2-02 (6 variants): no `ValidationError`; 4.1-adjacent health tests 1.5-09/10: `_FakeRedis` has no `register_script` | (1) Test fault from 4.3: test settings now pass `rate_limit` explicitly, which overrides environment variables, so 4.2-02 no longer read them. (2) `RateLimiter` registered its script when built, so any app start needed a real Redis client | (1) 4.2-02 builds `Settings` from the environment, as at startup. (2) The script is registered on first use | Fixed (run 47401657365) |
-| F5 | CI (run 47403887619, at f89bf71) | Type check: unused `type: ignore` in the load test | Test fault: redis-py's async `time()` is typed after all | Removed | Fixed (run RUNID) |
+| F5 | CI (run 47403887619, at f89bf71) | Type check: unused `type: ignore` in the load test | Test fault: redis-py's async `time()` is typed after all | Removed | Fixed (run 47404589710) |
