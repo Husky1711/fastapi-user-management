@@ -15,7 +15,17 @@ from tests.db import SERVICE_DATABASE_URL, SERVICE_REDIS_URL
 from tests.helpers import app_with, check_ok, client_for
 
 APP_ENV_NAMES = frozenset({"ENVIRONMENT", "DEBUG", "APP_NAME", "VERSION"})
-APP_ENV_PREFIXES = ("DATABASE__", "REDIS__", "JWT__", "CORS__", "LOG__", "HEALTH__")
+APP_ENV_PREFIXES = (
+    "DATABASE__",
+    "REDIS__",
+    "JWT__",
+    "CORS__",
+    "LOG__",
+    "HEALTH__",
+    "AUTH__",
+    "REQUEST__",
+    "RATE_LIMIT__",
+)
 
 
 @pytest.fixture(autouse=True)

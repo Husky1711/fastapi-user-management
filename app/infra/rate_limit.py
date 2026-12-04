@@ -11,12 +11,16 @@ request writes nothing, so rejected requests don't consume capacity. Time comes 
 """
 
 import hashlib
+import ipaddress
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
+
+from app.core.config import PolicySettings
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -143,3 +147,35 @@ def _decide(policies: list[Policy], raw: list[int]) -> Decision:
 def _to_us(moment: datetime) -> int:
     # Integer arithmetic: timestamp() goes through a float and can lose a microsecond.
     return (moment - _EPOCH) // timedelta(microseconds=1)
+
+
+def policy(name: str, settings: PolicySettings) -> Policy:
+    return Policy(name=name, rate=settings.rate, period=settings.period, burst=settings.burst)
+
+
+# Subjects: what a policy counts. The limiter hashes them; they are never stored or logged.
+
+
+def ip_subject(ip: str | None) -> str:
+    """IPv4 per address; IPv6 per /64, the block one customer usually holds, so rotating
+    through a single allocation doesn't escape the limit. Unknown callers share one bucket."""
+    if ip is None:
+        return "ip:unknown"
+    address = ipaddress.ip_address(ip)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is None:
+        return f"ip6:{ipaddress.IPv6Network((address, 64), strict=False)}"
+    return f"ip:{address.ipv4_mapped or address}"
+
+
+def email_subject(raw: str) -> str:
+    """Case- and space-insensitive, like the unique email column (citext)."""
+    return f"email:{raw.strip().casefold()}"
+
+
+def ip_email_subject(ip: str | None, raw_email: str) -> str:
+    return f"{ip_subject(ip)}|{email_subject(raw_email)}"
+
+
+def user_subject(user_id: UUID | None, ip: str | None) -> str:
+    """Per user when signed in; an anonymous caller is counted by address instead."""
+    return ip_subject(ip) if user_id is None else f"user:{user_id}"

@@ -11,7 +11,7 @@ safety check has passed.
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
@@ -171,6 +171,41 @@ class UnsafeConfigurationError(RuntimeError):
         super().__init__(f"Unsafe configuration for {environment}: " + "; ".join(problems))
 
 
+class PolicySettings(_Section):
+    """One rate-limit policy: `rate` requests per `period`, up to `burst` at once (ADR-0008).
+    Period: ISO 8601 duration (PT1M) or seconds."""
+
+    rate: int = Field(ge=1, le=1_000_000)
+    period: timedelta = Field(gt=timedelta(0), le=timedelta(days=1))
+    burst: int = Field(ge=1, le=10_000)
+
+
+def _policy(rate: int, period: timedelta, burst: int) -> Any:  # Any: a pydantic default_factory
+    return Field(default_factory=lambda: PolicySettings(rate=rate, period=period, burst=burst))
+
+
+_MINUTE = timedelta(minutes=1)
+
+
+class RateLimitSettings(_Section):
+    """Named policies, each set with RATE_LIMIT__<NAME>__RATE / __PERIOD / __BURST. An unknown
+    name is refused at startup (extra="forbid")."""
+
+    enabled: bool = True
+    # When Redis can't answer: authentication routes fail closed (503) unless this is true,
+    # which strict environments refuse; other routes fail open.
+    auth_fail_open: bool = False
+    global_per_ip: PolicySettings = _policy(300, _MINUTE, 100)
+    login_per_ip: PolicySettings = _policy(20, _MINUTE, 10)
+    login_per_email: PolicySettings = _policy(10, 15 * _MINUTE, 5)
+    login_per_ip_email: PolicySettings = _policy(5, 15 * _MINUTE, 5)
+    signup_per_ip: PolicySettings = _policy(10, 60 * _MINUTE, 5)
+    refresh_per_ip: PolicySettings = _policy(60, _MINUTE, 30)
+    reauth_per_user: PolicySettings = _policy(10, 15 * _MINUTE, 5)
+    reauth_per_ip: PolicySettings = _policy(30, 15 * _MINUTE, 10)
+    me_per_user: PolicySettings = _policy(120, _MINUTE, 60)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -192,6 +227,7 @@ class Settings(BaseSettings):
     log: LogSettings = Field(default_factory=LogSettings)
     health: HealthSettings = Field(default_factory=HealthSettings)
     request: RequestSettings = Field(default_factory=RequestSettings)
+    rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
 
     @model_validator(mode="after")
     def _refresh_outlives_access(self) -> Self:
@@ -221,6 +257,10 @@ class Settings(BaseSettings):
             problems.append("DEBUG must be false")
         problems += _url_password_problems("DATABASE__URL", self.database.url)
         problems += _url_password_problems("REDIS__URL", self.redis.url)
+        if not self.rate_limit.enabled:
+            problems.append("RATE_LIMIT__ENABLED must be true")
+        if self.rate_limit.auth_fail_open:
+            problems.append("RATE_LIMIT__AUTH_FAIL_OPEN must be false")
         return problems
 
     def ensure_safe(self) -> None:

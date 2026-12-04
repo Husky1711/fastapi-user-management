@@ -21,11 +21,13 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 
 - **GCRA** (generic cell rate algorithm): one key per (policy, subject) holds the theoretical
   arrival time (TAT) as an integer of microseconds; the Lua script computes allow/deny,
-  remaining and reset, and sets the key's TTL to the burst window. One `EVALSHA` per check
-  (script loaded at startup; `NOSCRIPT` falls back to `EVAL` once).
-- **Time comes from the app clock** (`app.core.clock.now()`), passed into the script, so
-  tests inject time instead of sleeping. Skew between instances is bounded by NTP; noted.
-- **Every request counts**, accepted or rejected, so a client can't hammer while limited.
+  remaining and reset, and sets the key's TTL to the time until the bucket is full again.
+  One `EVALSHA` per request for all its policies, all or nothing (`NOSCRIPT` reloads).
+- **Time comes from Redis `TIME`** inside the script, one clock for every app instance;
+  tests pass the time explicitly instead of sleeping (changed while building 4.1).
+- **Rejected requests don't consume capacity** (ADR-0008): a denied check writes nothing, so a
+  client hammering while limited is allowed again exactly when a cell frees. Hammering is
+  contained by the per-IP global policy, not by extending the penalty (changed in 4.1).
 - **Keys**: `rl:<policy>:<sha256(subject)[:32]>`; raw IPs and emails are never stored or
   logged (emails are normalised before hashing).
 - **Fail mode per policy**: auth routes fail **closed** (503 `rate_limit.unavailable`),
