@@ -32,6 +32,11 @@ measurable "10/10" table in `docs/VISION.md` §5.
    `step-<n>/<short-topic>` (e.g. `step-3/refresh-rotation`). Docs-only work: `docs/<topic>`.
 3. Work section by section (see "Testing, logging and scoring"): scenario plan first, then
    tests, then code. Never move to the next section with the current one untested.
+   Keep steps small: if a step has more than about five sections, split it into sub-steps
+   (`4a`, `4b`), each with its own gate (ADR-0013).
+   Test real risks: every category C1–C12 is still covered or marked N/A, but don't add
+   scenarios for failures that can't change who can do what, lose data, or leak data
+   unless a reviewer finds a real defect there.
 4. Run the full check before every commit: `make check`.
 5. Tick the finished items in `docs/ROADMAP.md` and update the step report in the same PR.
 6. Open a pull request **into `v2`** using the template. Never push directly to `v2` or `main`;
@@ -98,13 +103,22 @@ session starts by reading the section log and continues from the first section t
 
 **Independent review.** Gate check 5 is always done by the `milestone-reviewer` agent
 (`.claude/agents/milestone-reviewer.md`): a fresh, read-only reviewer that verifies the report
-against the code and CI. Its output goes into the step report unchanged. Fix its Critical and
-High findings, then run it again until it returns PASS. Never edit its verdict.
+against the code and CI. Its output goes into the step report unchanged. Never edit its
+verdict. **At most 3 review rounds per step** (ADR-0013):
+- A round is re-run only for an open **Critical or High** finding.
+- Medium and Low findings are fixed and tested in the step, or carried forward to a named
+  later step on the roadmap; they don't trigger another round on their own.
+- If round 3 still has a Critical or High finding, stop and report to the owner instead of
+  starting round 4.
+- Give the reviewer the diff since its last round; it re-reads only what changed.
 
 **Security audit (security-relevant steps).** At the end of steps 3, 4, 5, 6, 7 and 9, run the
 vendored `security-audit` skill (`.claude/skills/security-audit/`, Cloudflare, pinned) in full
 audit mode on the step's code, with audit output written outside the repository (its default).
-- Any **confirmed Critical or High** finding fails the gate; fix it and re-run the audit.
+- Run it **once per step**, on the code the first review round saw (ADR-0013). Any
+  **confirmed Critical or High** finding fails the gate; fix it, then re-run the audit
+  scoped to that fix only. Later review-driven fixes are covered by the next review round,
+  not by another audit run.
 - "Needs validation" findings must be validated or explained before merge.
 - This repository is public: record only findings that are **fixed or rejected** in
   `docs/milestones/step-<n>.md` (summary, severity, fix, test). Never commit details of an

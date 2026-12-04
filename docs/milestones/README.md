@@ -127,6 +127,13 @@ The report can't drift from reality because it is generated from the actual run.
 - Every check is **PASS** or **FAIL**; no "mostly".
 - Any *high* or *critical* finding is an automatic FAIL.
 - On FAIL: fix, re-run, update the report and the failure log.
+- **Cost limits (ADR-0013).**
+  - Check 5 runs at most 3 rounds per step, and a round is re-run only for an open Critical
+    or High finding. Medium and Low findings are fixed in the step or carried forward to a
+    named later step. A Critical or High still open after round 3 goes to the owner.
+  - Check 6 runs once per step, and again only scoped to the fix of a confirmed Critical or
+    High finding.
+  - Steps with more than about five sections are split into sub-steps with their own gates.
 
 ---
 
