@@ -44,8 +44,7 @@ class Result:
 
 
 async def _redis_seconds(client: Redis) -> float:
-    # redis-py types time() for its sync and async clients at once
-    seconds, micros = await client.time()  # type: ignore[misc]
+    seconds, micros = await client.time()
     return int(seconds) + int(micros) / 1_000_000
 
 
