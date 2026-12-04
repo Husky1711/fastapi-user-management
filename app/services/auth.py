@@ -27,7 +27,7 @@ from app.core.security import (
     verify_dummy_password,
     verify_password,
 )
-from app.infra.database import end_read, is_unique_violation, transaction
+from app.infra.database import UnitOfWork, end_read, is_unique_violation, transaction
 from app.models import RevokeReason, User, UserSession, UserStatus
 from app.repositories import SessionRepository, UserRepository
 from app.repositories.sessions import ReauthCounters, ReauthOutcome
@@ -527,23 +527,21 @@ async def _reauth_failed(
 async def reentry_write(
     session: AsyncSession, current: CurrentUser, verified_hash: str | None, now: datetime
 ) -> AsyncIterator[None]:
-    """The write after a re-entry, as one `transaction`. If the block raises, its rollback
-    also undoes `lock_and_recheck`'s release, so the slot would stay taken and later count
-    as a wrong password (review round 8, M1): it is freed again in a separate unit of work,
-    then the error is re-raised. A failing *commit* is not freed again: the release may
-    have been applied, and a second one could free another check's slot; that slot (if
-    any) expires after `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS`, as does a cancelled task's."""
+    """The write after a re-entry, as one `transaction`. If it fails before the outer
+    commit (in the block, or when the savepoint closes and writes the block's changes), the
+    rollback also undoes `lock_and_recheck`'s release, so the slot would stay taken and
+    later count as a wrong password (review rounds 8 M1, 9 H1): it is freed again in a
+    separate unit of work, then the error is re-raised. A failing outer *commit* is not
+    freed again: the release may have been applied, and a second one could free another
+    check's slot; that slot (if any) expires after `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS`,
+    as does a cancelled task's."""
     ids = (current.user.id, current.session_id)  # read now: a rollback may expire the user
-    block_failed = False
+    unit: UnitOfWork | None = None
     try:
-        async with transaction(session):
-            try:
-                yield
-            except Exception:  # noted, then re-raised unchanged
-                block_failed = True
-                raise
+        async with transaction(session) as unit:
+            yield
     except Exception:  # re-raised unchanged below
-        if block_failed and verified_hash is not None:
+        if unit is not None and not unit.committing and verified_hash is not None:
             await free_reauth_slot(session, *ids, now)
         raise
 
@@ -559,7 +557,12 @@ async def free_reauth_slot(
                 user_id=user_id, family_id=family_id, now=now, outcome=ReauthOutcome.REFUSED
             )
     except Exception as error:  # never replace the caller's error; the timeout frees it
-        log.warning("freeing a re-entry slot failed", error=type(error).__name__)
+        log.warning(
+            "freeing a re-entry slot failed",
+            error=type(error).__name__,
+            user_id=str(user_id),
+            session_id=str(family_id),
+        )
 
 
 async def lock_and_recheck(

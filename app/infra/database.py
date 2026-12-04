@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -39,12 +40,22 @@ def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessi
 _IN_UNIT_OF_WORK = "app.unit_of_work"  # marker in `session.info`
 
 
+@dataclass(slots=True)
+class UnitOfWork:
+    """What `transaction()` tells its caller about how far it got."""
+
+    # True once the block and its savepoint have succeeded and the outer COMMIT was sent. A
+    # failure after that is ambiguous (the commit may have been applied); before it, nothing
+    # of the block was applied.
+    committing: bool = False
+
+
 class NestedUnitOfWork(RuntimeError):
     """`transaction()` was entered while one is already running on the same session."""
 
 
 @asynccontextmanager
-async def transaction(session: AsyncSession) -> AsyncIterator[None]:
+async def transaction(session: AsyncSession) -> AsyncIterator[UnitOfWork]:
     """The service's unit of work: commit if the block succeeds, undo it if it raises.
 
     The block always runs in a SAVEPOINT (inside the transaction the request's dependencies
@@ -54,20 +65,24 @@ async def transaction(session: AsyncSession) -> AsyncIterator[None]:
     On success everything is committed before the response is built.
 
     All writes belong inside the block. Not reentrant: one unit of work per service call; a
-    nested call raises instead of committing the outer call's half-done work.
+    nested call raises instead of committing the outer call's half-done work. Sessions don't
+    autoflush: the block's pending changes are written when the savepoint closes, so a write
+    can still fail after the block's last line; `UnitOfWork.committing` tells the two apart.
     """
     if session.info.get(_IN_UNIT_OF_WORK):
         raise NestedUnitOfWork("transaction() is already running on this session")
     session.info[_IN_UNIT_OF_WORK] = True
+    unit = UnitOfWork()
     try:
         if not session.in_transaction():
             await session.begin()
         try:
             async with session.begin_nested():
-                yield
+                yield unit
         except BaseException:
             await _end_after_failure(session)
             raise
+        unit.committing = True
         await session.commit()
     finally:
         session.info.pop(_IN_UNIT_OF_WORK, None)

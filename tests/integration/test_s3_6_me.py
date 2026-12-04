@@ -7,15 +7,16 @@ from typing import Any, NoReturn
 import pytest
 from httpx import AsyncClient, Response
 from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.config import AuthSettings
+from app.infra.database import UnitOfWork, transaction
 from app.models import AuditLog, RevokeReason, User, UserSession
 from app.repositories import SessionRepository
 from app.services import audit
 from app.services import me as me_service
-from tests.api import api_client
+from tests.api import api_client, signed_in
 from tests.db import SERVICES, reauth_counters
 
 pytestmark = SERVICES
@@ -514,8 +515,11 @@ async def test_s3_6_23_when_freeing_the_slot_also_fails_the_original_error_stand
             )
         monkeypatch.undo()
     assert (response.status_code, response.json()["code"]) == (500, "server.internal_error")
+    # The app's log handler turns exc_info into exc_text before caplog sees the record.
     unhandled = [r for r in caplog.records if r.getMessage() == "unhandled exception"]
-    assert [r.exc_info[1].__class__ for r in unhandled if r.exc_info] == [OperationalError]
+    assert len(unhandled) == 1
+    last_line = (unhandled[0].exc_text or "").strip().splitlines()[-1]
+    assert last_line.startswith("sqlalchemy.exc.OperationalError")  # the write's error
     warning = next(r for r in caplog.records if r.getMessage() == "freeing a re-entry slot failed")
     fields = vars(warning)["structured_fields"]  # app.core.logging keeps fields here
     assert (fields["error"], str(fields["session_id"])) == ("RuntimeError", laptop_id)
@@ -594,3 +598,40 @@ def _break_at_flush(monkeypatch: pytest.MonkeyPatch, failing: str) -> None:
         user.failed_login_count = -1
 
     monkeypatch.setattr(me_service, "_replace_password", negative_count)
+
+
+async def test_s3_6_25_the_unit_of_work_says_whether_a_failure_came_before_the_commit(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review round 9, H1: `reentry_write` frees a slot only when nothing was applied. A
+    failure in the block, or when the savepoint writes the block's changes, happens before
+    the outer commit (`committing` False); a failing outer commit may have been applied
+    (`committing` True)."""
+    user = (await signed_in(db)).user
+    units: list[UnitOfWork] = []
+
+    async def fails_in_block() -> None:
+        async with transaction(db) as unit:
+            units.append(unit)
+            raise LookupError
+
+    async def fails_at_flush() -> None:
+        async with transaction(db) as unit:
+            units.append(unit)
+            user.failed_login_count = -1  # refused by a CHECK when the savepoint flushes
+
+    async def fails_at_commit() -> None:
+        async with transaction(db) as unit:
+            units.append(unit)
+
+    async def commit_fails() -> NoReturn:
+        raise OperationalError("COMMIT", {}, ConnectionResetError("connection lost"))
+
+    with pytest.raises(LookupError):
+        await fails_in_block()
+    with pytest.raises(IntegrityError):
+        await fails_at_flush()
+    monkeypatch.setattr(db, "commit", commit_fails)
+    with pytest.raises(OperationalError):
+        await fails_at_commit()
+    assert [unit.committing for unit in units] == [False, False, True]
