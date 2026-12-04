@@ -162,9 +162,11 @@ def ip_subject(ip: str | None) -> str:
     if ip is None:
         return "ip:unknown"
     address = ipaddress.ip_address(ip)
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is None:
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:  # ::ffff:a.b.c.d is that IPv4 address
+            return f"ip:{address.ipv4_mapped}"
         return f"ip6:{ipaddress.IPv6Network((address, 64), strict=False)}"
-    return f"ip:{address.ipv4_mapped or address}"
+    return f"ip:{address}"
 
 
 def email_subject(raw: str) -> str:
