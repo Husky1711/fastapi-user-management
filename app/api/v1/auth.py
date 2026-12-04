@@ -1,13 +1,25 @@
 """Sign-up, login, refresh and logout. Each route calls one service function.
 
-Rate-limit policies for these routes are added in roadmap step 4.
+Each route has a rate-limit policy (`app.core.rate_limiting`, ADR-0008). Login hands its gate
+to the service, which checks it with the email before any password work.
 """
+
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
 from app.core import clock
 from app.core.deps import AppSettings, Authenticated, Client, DbSession
 from app.core.errors import NotFound
+from app.core.rate_limiting import (
+    LOGIN_LIMITS,
+    LOGOUT_LIMITS,
+    REAUTH_LIMITS,
+    REFRESH_LIMITS,
+    SIGNUP_LIMITS,
+    RateLimitGate,
+    rate_limit,
+)
 from app.schemas.auth import (
     LoginIn,
     ReauthIn,
@@ -17,7 +29,13 @@ from app.schemas.auth import (
     TokenOut,
     password_of,
 )
-from app.schemas.errors import NOT_FOUND_RESPONSE, REAUTH_BUSY_RESPONSE, UNAUTHORIZED_RESPONSE
+from app.schemas.errors import (
+    AUTH_RATE_LIMITED_RESPONSE,
+    NOT_FOUND_RESPONSE,
+    RATE_LIMITED_RESPONSE,
+    REAUTH_BUSY_RESPONSE,
+    UNAUTHORIZED_RESPONSE,
+)
 from app.services import auth
 from app.services.auth import IssuedTokens
 
@@ -42,8 +60,8 @@ def token_out(tokens: IssuedTokens) -> TokenOut:
     "/signup",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=SignupAcceptedOut,
-    dependencies=[Depends(_signup_enabled)],
-    responses=NOT_FOUND_RESPONSE,
+    dependencies=[Depends(_signup_enabled), Depends(rate_limit(SIGNUP_LIMITS))],
+    responses={**NOT_FOUND_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
     summary="Create an account (the answer is the same whether or not the email is taken)",
 )
 async def signup(body: SignupIn, session: DbSession, client: Client) -> SignupAcceptedOut:
@@ -56,11 +74,15 @@ async def signup(body: SignupIn, session: DbSession, client: Client) -> SignupAc
 @router.post(
     "/login",
     response_model=TokenOut,
-    responses=UNAUTHORIZED_RESPONSE,
+    responses={**UNAUTHORIZED_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
     summary="Exchange email and password for an access token and a refresh token",
 )
 async def login(
-    body: LoginIn, session: DbSession, client: Client, settings: AppSettings
+    body: LoginIn,
+    session: DbSession,
+    client: Client,
+    settings: AppSettings,
+    limits: Annotated[RateLimitGate, Depends(rate_limit(LOGIN_LIMITS))],
 ) -> TokenOut:
     tokens = await auth.login(
         session,
@@ -69,6 +91,7 @@ async def login(
         password=body.password,
         client=client,
         now=clock.now(),
+        limits=limits,
     )
     return token_out(tokens)
 
@@ -76,7 +99,8 @@ async def login(
 @router.post(
     "/refresh",
     response_model=TokenOut,
-    responses=UNAUTHORIZED_RESPONSE,
+    dependencies=[Depends(rate_limit(REFRESH_LIMITS))],
+    responses={**UNAUTHORIZED_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
     summary="Exchange a refresh token for new tokens (the old refresh token stops working)",
 )
 async def refresh(
@@ -91,7 +115,8 @@ async def refresh(
 @router.post(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=UNAUTHORIZED_RESPONSE,
+    dependencies=[Depends(rate_limit(LOGOUT_LIMITS))],
+    responses={**UNAUTHORIZED_RESPONSE, **RATE_LIMITED_RESPONSE},
     summary="End the current session (its access and refresh tokens stop working at once)",
 )
 async def logout(
@@ -111,7 +136,8 @@ async def logout(
 @router.post(
     "/logout-all",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={**UNAUTHORIZED_RESPONSE, **REAUTH_BUSY_RESPONSE},
+    dependencies=[Depends(rate_limit(REAUTH_LIMITS, signed_in=True))],
+    responses={**UNAUTHORIZED_RESPONSE, **REAUTH_BUSY_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
     summary="End every session of the current user, on every device (needs your password)",
 )
 async def logout_all(

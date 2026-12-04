@@ -14,7 +14,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.1 | GCRA core: one Lua script, atomic, O(1) per key | ✅ | 14 / 14 | CI run 47398652947 (after F1, F2); 4.1-12 = that run |
 | 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | ✅ | 10 / 10 | CI run 47399962463 (after F3); 4.2-10 = that run |
 | 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | ✅ | 13 / 13 | CI run 47401657365 (after F4); 4.3-12 = that run |
-| 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | 🔄 | 0 / 14 | |
+| 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | 🔄 | 0 / 15 | |
 | 4.5 | Load check: ±1 % at 500 req/s (exit criterion) | 🔄 | 0 / 4 | |
 
 ## Design decisions (proposed)
@@ -40,6 +40,11 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 - **Argon2 work queue is bounded** (step 3 audit run 2): when the hash pool's queue is full,
   anonymous password checks get a fast 503 `auth.busy` instead of waiting, so floods can't
   starve signed-in users' re-entries; the bound is a setting.
+- **Per-address-per-email login limit counts failures only** (found while wiring 4.4): a
+  successful login gives its count back (`refunded_on_success`), so a user who logs in again
+  after changing a password isn't limited, while a source guessing one account is stopped
+  below the lockout threshold (`login_per_ip_email` burst 3 < `AUTH__LOCKOUT_THRESHOLD` 5,
+  enforced at startup).
 - **Re-entry routes** keep their per-session budget (ADR-0012, 409 `auth.reauth_busy`) and
   add per-user and per-IP limits on top; the rate limit runs before the reservation, so a
   429 never takes a budget slot.
@@ -104,7 +109,8 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | --- | --- | --- | --- |
 | 4.4-01 | C1 | Login, signup, refresh, logout, logout-all, `/me/password`, `/me/sessions*` | Each has a named policy |
 | 4.4-02 | C6 | Login brute force from one IP | Denied by the per-IP limit before the lockout fires |
-| 4.4-03 | C6 | One IP keeps re-locking someone else's account | Per-IP-per-email limit hit first; the account counter stops rising; residual (distributed) risk documented |
+| 4.4-03 | C6 | One IP keeps re-locking someone else's account | Per-IP-per-email limit (burst 3) hit before the lockout (5): the counter stops at 3, the account is never locked by that source; residual (distributed) risk documented |
+| 4.4-03b | C11, C8 | A user logs in 5 times from one address (sign in again after a password change, several browsers) | Never limited: successful logins give their per-address-and-email count back |
 | 4.4-04 | C6 | Re-entry guessing with a stolen token on all four re-entry routes | Per-user and per-IP limits on top of the per-session budget; a 429 takes no budget slot |
 | 4.4-05 | C6 | Refresh token replay loop | Per-IP limit on `/auth/refresh` |
 | 4.4-06 | C6 | Signup flood, and the signup-then-login account probe | Per-IP limits on both; same 202 body when allowed; probe made slow (closed for good in step 6) |

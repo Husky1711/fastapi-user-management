@@ -74,6 +74,31 @@ return result
 """
 
 
+# Give one request back to each key (a request that turned out to be legitimate, such as a
+# successful login, for policies meant to count failures). KEYS and ARGV as above, without
+# the tolerance: ARGV[1 + i] is the key's emission interval.
+_REFUND = """
+local now = tonumber(ARGV[1])
+if now == nil then
+  local t = redis.call('TIME')
+  now = tonumber(t[1]) * 1000000 + tonumber(t[2])
+end
+for i, key in ipairs(KEYS) do
+  local tat = tonumber(redis.call('GET', key))
+  if tat ~= nil then
+    tat = tat - tonumber(ARGV[1 + i])
+    if tat <= now then
+      redis.call('DEL', key)
+    else
+      local ttl_ms = math.max(1, math.ceil((tat - now) / 1000))
+      redis.call('SET', key, string.format('%.0f', tat), 'PX', ttl_ms)
+    end
+  end
+end
+return 1
+"""
+
+
 @dataclass(frozen=True, slots=True)
 class Policy:
     """`rate` requests per `period`, with up to `burst` at once."""
@@ -133,6 +158,7 @@ class RateLimiter:
         self._prefix = prefix
         self._clock = clock
         self._script: AsyncScript | None = None  # registered on first use
+        self._refund: AsyncScript | None = None
 
     def key(self, policy: Policy, subject: str) -> str:
         """Fixed-length key: the subject (IP, email, user id) is hashed, never stored."""
@@ -157,6 +183,23 @@ class RateLimiter:
         except RedisError as error:
             raise RateLimiterUnavailable(type(error).__name__) from error
         return _decide([policy for policy, _ in checks], [int(value) for value in raw])
+
+    async def refund(
+        self, checks: Sequence[tuple[Policy, str]], *, now: datetime | None = None
+    ) -> None:
+        """Give back one request per key, once it proved legitimate (never below empty)."""
+        if not checks:
+            return
+        moment = now if now is not None else (self._clock() if self._clock else None)
+        args: list[int | str] = ["" if moment is None else _to_us(moment)]
+        args += [policy.interval_us for policy, _ in checks]
+        keys = [self.key(policy, subject) for policy, subject in checks]
+        try:
+            if self._refund is None:
+                self._refund = self._redis.register_script(_REFUND)
+            await self._refund(keys=keys, args=args)
+        except RedisError as error:
+            raise RateLimiterUnavailable(type(error).__name__) from error
 
 
 def _decide(policies: list[Policy], raw: list[int]) -> Decision:

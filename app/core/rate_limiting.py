@@ -47,6 +47,9 @@ class RouteLimits:
     name: str
     policies: tuple[tuple[str, Subject], ...]  # (RateLimitSettings field, subject)
     auth: bool  # fails closed when Redis can't answer
+    # Policies that count failures only: a request the service reports as a success gives
+    # its count back (login per address and email: guesses, not a user logging in again).
+    refunded_on_success: tuple[str, ...] = ()
 
     @property
     def needs_email(self) -> bool:
@@ -90,12 +93,27 @@ class RateLimitGate:
             )
         self._response.headers.update(headers)
 
+    async def succeeded(self, *, email: str | None = None) -> None:
+        """The request succeeded: refund the policies that count failures only. Best effort:
+        if Redis can't answer, the count simply stays (stricter, never looser)."""
+        if not self._settings.enabled or not self._route.refunded_on_success:
+            return
+        refunded = set(self._route.refunded_on_success)
+        checks = [check for name, check in self._named_checks(email) if name in refunded]
+        try:
+            await self._limiter.refund(checks)
+        except RateLimiterUnavailable as error:
+            self._health.failed(error)
+
     def _checks(self, email: str | None) -> list[tuple[Policy, str]]:
-        checks: list[tuple[Policy, str]] = []
+        return [check for _, check in self._named_checks(email)]
+
+    def _named_checks(self, email: str | None) -> list[tuple[str, tuple[Policy, str]]]:
+        checks: list[tuple[str, tuple[Policy, str]]] = []
         for name, subject in self._route.policies:
             key = self._subject(subject, email)
             if key is not None:
-                checks.append((policy(name, getattr(self._settings, name)), key))
+                checks.append((name, (policy(name, getattr(self._settings, name)), key)))
         return checks
 
     def _subject(self, subject: Subject, email: str | None) -> str | None:
@@ -170,3 +188,30 @@ def rate_limit(route: RouteLimits, *, signed_in: bool = False) -> GateFactory:
         return await finish(gate_for(request, response, client.ip, None))
 
     return for_anyone
+
+
+# The routes' limits. Every route also counts toward the per-address global policy.
+_GLOBAL = ("global_per_ip", Subject.IP)
+SIGNUP_LIMITS = RouteLimits("signup", (_GLOBAL, ("signup_per_ip", Subject.IP)), auth=True)
+LOGIN_LIMITS = RouteLimits(
+    "login",
+    (
+        _GLOBAL,
+        ("login_per_ip", Subject.IP),
+        ("login_per_email", Subject.EMAIL),
+        ("login_per_ip_email", Subject.IP_EMAIL),
+    ),
+    auth=True,
+    refunded_on_success=("login_per_ip_email",),
+)
+REFRESH_LIMITS = RouteLimits("refresh", (_GLOBAL, ("refresh_per_ip", Subject.IP)), auth=True)
+# Signing out must keep working when Redis is down: fails open.
+LOGOUT_LIMITS = RouteLimits("logout", (_GLOBAL,), auth=False)
+# Password re-entries (ADR-0012): checked before the budget reservation, so a 429 never takes
+# a budget slot. Fail closed, like login.
+REAUTH_LIMITS = RouteLimits(
+    "reauth",
+    (_GLOBAL, ("reauth_per_user", Subject.USER), ("reauth_per_ip", Subject.IP)),
+    auth=True,
+)
+ME_LIMITS = RouteLimits("me", (_GLOBAL, ("me_per_user", Subject.USER)), auth=False)

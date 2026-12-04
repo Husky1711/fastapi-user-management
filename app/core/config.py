@@ -112,6 +112,9 @@ class AuthSettings(_Section):
     # cancelled or the process died) counts as a wrong password (ADR-0012).
     reauth_pending_timeout_seconds: int = Field(default=120, ge=30, le=900)
     lockout_threshold: int = Field(default=5, ge=3, le=20)
+    # Anonymous password checks (login, signup) running or queued per process; more are
+    # refused at once with 503 auth.busy, so signed-in re-entries never wait behind a flood.
+    anonymous_hash_queue: int = Field(default=32, ge=1, le=10_000)
     lockout_minutes: int = Field(default=15, ge=1, le=1440)
     session_strategy: SessionStrategy = SessionStrategy.ALLOW_MULTIPLE
     max_sessions: int = Field(default=5, ge=1, le=100)
@@ -198,7 +201,9 @@ class RateLimitSettings(_Section):
     global_per_ip: PolicySettings = _policy(300, _MINUTE, 100)
     login_per_ip: PolicySettings = _policy(20, _MINUTE, 10)
     login_per_email: PolicySettings = _policy(10, 15 * _MINUTE, 5)
-    login_per_ip_email: PolicySettings = _policy(5, 15 * _MINUTE, 5)
+    # Its burst stays below AUTH__LOCKOUT_THRESHOLD: one source hits this limit before it can
+    # lock the account (step 3 review round 5, M1).
+    login_per_ip_email: PolicySettings = _policy(3, 15 * _MINUTE, 3)
     signup_per_ip: PolicySettings = _policy(10, 60 * _MINUTE, 5)
     refresh_per_ip: PolicySettings = _policy(60, _MINUTE, 30)
     reauth_per_user: PolicySettings = _policy(10, 15 * _MINUTE, 5)
@@ -236,6 +241,15 @@ class Settings(BaseSettings):
         access = timedelta(seconds=self.jwt.access_ttl_seconds)
         if self.auth.refresh_ttl < 2 * access:
             raise ValueError("AUTH__REFRESH_TTL must be at least twice JWT__ACCESS_TTL_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def _source_limited_before_lockout(self) -> Self:
+        """One address guessing one account must be rate limited before it can lock it."""
+        if self.rate_limit.login_per_ip_email.burst >= self.auth.lockout_threshold:
+            raise ValueError(
+                "RATE_LIMIT__LOGIN_PER_IP_EMAIL__BURST must be below AUTH__LOCKOUT_THRESHOLD"
+            )
         return self
 
     @property

@@ -86,6 +86,12 @@ class RateLimited(AppError):
     default_detail = "Too many requests. Try again later."
 
 
+class ServiceBusy(AppError):
+    status_code = HTTPStatus.SERVICE_UNAVAILABLE
+    default_code = "service.busy"
+    default_detail = "The service is busy. Try again shortly."
+
+
 class RateLimitUnavailable(AppError):
     """The limiter can't answer and the route fails closed (authentication routes)."""
 

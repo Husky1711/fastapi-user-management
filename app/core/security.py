@@ -11,7 +11,9 @@ import re
 import secrets
 import unicodedata
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -20,7 +22,7 @@ from argon2 import PasswordHasher, profiles
 from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.core.config import JwtSettings
-from app.core.errors import Unauthorized, Unprocessable
+from app.core.errors import ServiceBusy, Unauthorized, Unprocessable
 
 # RFC 9106 "second recommended" profile: Argon2id, t=3, m=64 MiB, p=4.
 _hasher = PasswordHasher.from_parameters(profiles.RFC_9106_LOW_MEMORY)
@@ -28,6 +30,7 @@ _hasher = PasswordHasher.from_parameters(profiles.RFC_9106_LOW_MEMORY)
 PASSWORD_MIN_LENGTH = 12  # NIST SP 800-63B allows 8; 12 is the common modern floor
 PASSWORD_MAX_LENGTH = 128  # bounds hashing cost per request
 DEFAULT_HASH_WORKERS = 4
+DEFAULT_ANONYMOUS_HASH_QUEUE = 32
 OPAQUE_TOKEN_BYTES = 32  # 256 bits
 ACCESS_TOKEN_TYPE = "access"  # noqa: S105 - a token type name, not a secret
 REQUIRED_CLAIMS = ("sub", "sid", "iat", "exp", "iss", "aud", "jti", "typ")
@@ -91,12 +94,26 @@ _executor: ThreadPoolExecutor | None = None
 
 _dummy_hash: str | None = None  # made at startup; verified against for unknown emails
 
+# Anonymous password work (login, signup) running or queued in this process. Above the
+# bound, it is refused at once (503 auth.busy), so a flood can't make the queue so long that
+# signed-in users' password re-entries wait behind it (step 3 audit run 2, step 4).
+_anonymous_limit = DEFAULT_ANONYMOUS_HASH_QUEUE
+_anonymous_in_flight = 0
 
-def start_password_hashing(workers: int = DEFAULT_HASH_WORKERS) -> None:
+
+class PasswordCheckBusy(ServiceBusy):
+    default_code = "auth.busy"
+    default_detail = "Too many sign-in attempts are being processed. Try again shortly."
+
+
+def start_password_hashing(
+    workers: int = DEFAULT_HASH_WORKERS, anonymous_queue: int = DEFAULT_ANONYMOUS_HASH_QUEUE
+) -> None:
     """(Re)create the hashing pool. Called by the app lifespan and the CLI. The dummy hash
     is made here too, so the first unknown-email login costs the same as any other."""
-    global _executor, _dummy_hash
+    global _executor, _dummy_hash, _anonymous_limit
     stop_password_hashing()
+    _anonymous_limit = anonymous_queue
     _executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="argon2")
     if _dummy_hash is None:
         _dummy_hash = _hasher.hash(secrets.token_urlsafe(16))
@@ -127,14 +144,32 @@ def _verify(password_hash: str, password: str) -> bool:
         return False
 
 
-async def hash_password(password: str) -> str:
-    return await asyncio.get_running_loop().run_in_executor(_pool(), _hash, password)
+@contextmanager
+def _admitted(anonymous: bool) -> Iterator[None]:
+    """Count anonymous work against its bound; signed-in work is never refused here."""
+    global _anonymous_in_flight
+    if not anonymous:
+        yield
+        return
+    if _anonymous_in_flight >= _anonymous_limit:
+        raise PasswordCheckBusy
+    _anonymous_in_flight += 1
+    try:
+        yield
+    finally:
+        _anonymous_in_flight -= 1
 
 
-async def verify_password(password_hash: str, password: str) -> bool:
-    return await asyncio.get_running_loop().run_in_executor(
-        _pool(), _verify, password_hash, password
-    )
+async def hash_password(password: str, *, anonymous: bool = False) -> str:
+    with _admitted(anonymous):
+        return await asyncio.get_running_loop().run_in_executor(_pool(), _hash, password)
+
+
+async def verify_password(password_hash: str, password: str, *, anonymous: bool = False) -> bool:
+    with _admitted(anonymous):
+        return await asyncio.get_running_loop().run_in_executor(
+            _pool(), _verify, password_hash, password
+        )
 
 
 async def verify_dummy_password(password: str) -> bool:
@@ -143,7 +178,7 @@ async def verify_dummy_password(password: str) -> bool:
     global _dummy_hash
     if _dummy_hash is None:  # only when the lifespan didn't start the pool (some tests)
         _dummy_hash = await hash_password(secrets.token_urlsafe(16))
-    await verify_password(_dummy_hash, password)
+    await verify_password(_dummy_hash, password, anonymous=True)
     return False
 
 

@@ -1,28 +1,50 @@
-"""The signed-in user's own account. Each route calls one service function."""
+"""The signed-in user's own account. Each route calls one service function and has a
+rate-limit policy (`app.core.rate_limiting`, ADR-0008)."""
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core import clock
 from app.core.deps import AppSettings, Authenticated, Client, DbSession
 from app.core.pagination import Page, PaginationParams
+from app.core.rate_limiting import ME_LIMITS, REAUTH_LIMITS, rate_limit
 from app.schemas.auth import ReauthIn, password_of
-from app.schemas.errors import NOT_FOUND_RESPONSE, REAUTH_BUSY_RESPONSE, UNAUTHORIZED_RESPONSE
+from app.schemas.errors import (
+    AUTH_RATE_LIMITED_RESPONSE,
+    NOT_FOUND_RESPONSE,
+    RATE_LIMITED_RESPONSE,
+    REAUTH_BUSY_RESPONSE,
+    UNAUTHORIZED_RESPONSE,
+)
 from app.schemas.me import MeOut, PasswordChangeIn, SessionOut
 from app.services import me
 
 router = APIRouter(prefix="/me", tags=["me"], responses=UNAUTHORIZED_RESPONSE)
 
 
-@router.get("", response_model=MeOut, summary="Your profile")
+_READ_LIMITED = Depends(rate_limit(ME_LIMITS, signed_in=True))
+_REAUTH_LIMITED = Depends(rate_limit(REAUTH_LIMITS, signed_in=True))
+
+
+@router.get(
+    "",
+    response_model=MeOut,
+    dependencies=[_READ_LIMITED],
+    responses=RATE_LIMITED_RESPONSE,
+    summary="Your profile",
+)
 async def profile(current: Authenticated) -> MeOut:
     return MeOut.model_validate(current.user)
 
 
 @router.get(
-    "/sessions", response_model=Page[SessionOut], summary="Devices signed in to your account"
+    "/sessions",
+    response_model=Page[SessionOut],
+    dependencies=[_READ_LIMITED],
+    responses=RATE_LIMITED_RESPONSE,
+    summary="Devices signed in to your account",
 )
 async def sessions(
     current: Authenticated, session: DbSession, page: Annotated[PaginationParams, Query()]
@@ -35,8 +57,9 @@ async def sessions(
 @router.post(
     "/sessions/{session_id}/revoke",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={**NOT_FOUND_RESPONSE, **REAUTH_BUSY_RESPONSE},
+    responses={**NOT_FOUND_RESPONSE, **REAUTH_BUSY_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
     summary="Sign out one device (another device needs your current password)",
+    dependencies=[_REAUTH_LIMITED],
 )
 async def end_session(
     session_id: UUID,
@@ -60,8 +83,9 @@ async def end_session(
 @router.post(
     "/sessions/revoke-others",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=REAUTH_BUSY_RESPONSE,
+    responses={**REAUTH_BUSY_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
     summary="Sign out every other device (needs your current password; this one stays)",
+    dependencies=[_REAUTH_LIMITED],
 )
 async def end_other_sessions(
     current: Authenticated,
@@ -83,8 +107,9 @@ async def end_other_sessions(
 @router.post(
     "/password",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=REAUTH_BUSY_RESPONSE,
+    responses={**REAUTH_BUSY_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
     summary="Change your password (other devices are signed out)",
+    dependencies=[_REAUTH_LIMITED],
 )
 async def change_password(
     body: PasswordChangeIn,

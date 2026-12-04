@@ -51,7 +51,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.redis = redis
     app.state.rate_limiter = RateLimiter(redis)
     app.state.rate_limit_health = LimiterHealth()
-    await asyncio.to_thread(start_password_hashing, settings.auth.password_hash_workers)
+    await asyncio.to_thread(
+        start_password_hashing,
+        settings.auth.password_hash_workers,
+        settings.auth.anonymous_hash_queue,
+    )
     # Rebuilt on every start, so the checks always point at this lifespan's live resources.
     injected: Mapping[str, HealthCheck] | None = app.state.injected_health_checks
     checks = (
