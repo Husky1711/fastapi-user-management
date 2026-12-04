@@ -37,12 +37,18 @@ _AUTH_SCHEME = re.compile(
 )
 
 
+# "$argon2id$v=19$m=65536,t=3,p=4$salt$hash" → "$argon2id$***": an offline-crackable hash,
+# whatever carried it into the text (a database error's parameters, a repr).
+_PASSWORD_HASH = re.compile(r"(\$argon2(?:id|i|d)\$)[A-Za-z0-9+/=$,.-]+")
+
+
 def redact(text: str, *, limit: int | None = None) -> str:
     """Remove credentials (URLs, key/value pairs, auth headers); optionally cap the length."""
     cleaned = _URL_CREDENTIALS.sub(r"\1***@", text)
     cleaned = _KEY_VALUE_SECRET.sub(_mask_value, cleaned)
     cleaned = _AUTH_HEADER.sub(r"\1***", cleaned)
     cleaned = _AUTH_SCHEME.sub(r"\1 ***", cleaned)
+    cleaned = _PASSWORD_HASH.sub(r"\1***", cleaned)
     return cleaned if limit is None else cleaned[:limit]
 
 

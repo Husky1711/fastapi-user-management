@@ -26,6 +26,9 @@ def create_engine(settings: DatabaseSettings) -> AsyncEngine:
         max_overflow=settings.max_overflow,
         pool_timeout=settings.pool_timeout_seconds,
         pool_pre_ping=True,
+        # Errors would otherwise carry each statement's bound values (password hashes, token
+        # hashes, emails) into tracebacks and the error log (step 3 review round 10, M1).
+        hide_parameters=True,
         echo=settings.echo,
         connect_args={"timeout": settings.connect_timeout_seconds},
     )

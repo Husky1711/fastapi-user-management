@@ -541,7 +541,10 @@ async def reentry_write(
         async with transaction(session) as unit:
             yield
     except Exception:  # re-raised unchanged below
-        if unit is not None and not unit.committing and verified_hash is not None:
+        # Free unless the outer commit was reached (it may have applied the release); this
+        # includes failing to enter the unit of work at all (round 10, L1).
+        reached_commit = unit is not None and unit.committing
+        if verified_hash is not None and not reached_commit:
             await free_reauth_slot(session, *ids, now)
         raise
 
