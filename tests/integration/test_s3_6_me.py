@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from app.core.config import AuthSettings
 from app.models import AuditLog, RevokeReason, User, UserSession
 from app.repositories import SessionRepository
+from app.services import audit
+from app.services import me as me_service
 from tests.api import api_client
 from tests.db import SERVICES, reauth_counters
 
@@ -486,13 +488,24 @@ async def test_s3_6_23_when_freeing_the_slot_also_fails_the_original_error_stand
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Review round 8, M1 (failure of the cleanup itself): the write fails and the database
-    still fails when the slot is freed. The client gets the same generic 500, the cleanup's
-    failure is logged without details, and the slot stays held until the timeout frees it."""
+    """Review round 8, M1 (made to discriminate in round 9, L1): the write fails with one
+    error and freeing the slot then fails with another. The error that reaches the client
+    and the error boundary is the write's; the cleanup's failure is only a warning naming
+    the session; the slot stays held until the timeout frees it."""
+    real_release = SessionRepository.release_reauth
+    calls: list[int] = []
+
+    async def release_then_fail(self: SessionRepository, **kwargs: Any) -> object:
+        calls.append(1)
+        if len(calls) == 1:  # lock_and_recheck's release, inside the write's block
+            return await real_release(self, **kwargs)
+        raise RuntimeError("the cleanup failed")
+
     async with api_client(db_connection) as http:
         email, (_phone, laptop) = await _account(http, devices=2)
+        laptop_id = await _session_id(http, laptop)
         monkeypatch.setattr(SessionRepository, "revoke_all", _lost_connection)
-        monkeypatch.setattr(SessionRepository, "release_reauth", _lost_connection)
+        monkeypatch.setattr(SessionRepository, "release_reauth", release_then_fail)
         with caplog.at_level(logging.WARNING):
             response = await http.post(
                 "/api/v1/me/sessions/revoke-others",
@@ -501,5 +514,83 @@ async def test_s3_6_23_when_freeing_the_slot_also_fails_the_original_error_stand
             )
         monkeypatch.undo()
     assert (response.status_code, response.json()["code"]) == (500, "server.internal_error")
-    assert "freeing a re-entry slot failed" in caplog.text
+    unhandled = [r for r in caplog.records if r.getMessage() == "unhandled exception"]
+    assert [r.exc_info[1].__class__ for r in unhandled if r.exc_info] == [OperationalError]
+    warning = next(r for r in caplog.records if r.getMessage() == "freeing a re-entry slot failed")
+    fields = vars(warning)["structured_fields"]  # app.core.logging keeps fields here
+    assert (fields["error"], str(fields["session_id"])) == ("RuntimeError", laptop_id)
+    assert "the cleanup failed" not in caplog.text  # the type only, no message text
+    assert len(calls) == 2
     assert await reauth_counters(db, email) == [(0, 0), (0, 1)]  # held until the timeout
+
+
+SAVEPOINT_FAILURES = [
+    ("revoke_one", "audit_insert"),
+    ("revoke_others", "audit_insert"),
+    ("logout_all", "audit_insert"),
+    ("password", "audit_insert"),
+    ("password", "user_update"),
+]
+
+
+@pytest.mark.parametrize(("route", "failing"), SAVEPOINT_FAILURES)
+async def test_s3_6_24_a_write_failing_when_its_savepoint_closes_frees_the_slot(
+    db: AsyncSession,
+    db_connection: AsyncConnection,
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+    failing: str,
+) -> None:
+    """Review round 9, H1: sessions don't autoflush, so the password UPDATE and the audit
+    INSERT reach the database only when the write's savepoint closes. A database refusal
+    there (a CHECK constraint here, standing in for any failure at that point) must free the
+    right password's slot like a failure inside the block: the typos stay recorded, nothing
+    stays held, and the owner's immediate retry succeeds."""
+    async with api_client(db_connection) as http:
+        email, (phone, laptop) = await _account(http, devices=2)
+        path, right = _savepoint_route(route, await _session_id(http, phone))
+        for typo in ("Typo-Number-0001", "Typo-Number-0002"):
+            body = {**right, "current_password": typo}
+            assert (await http.post(path, json=body, headers=_bearer(laptop))).status_code == 401
+        _break_at_flush(monkeypatch, failing)
+        failed = await http.post(path, json=right, headers=_bearer(laptop))
+        after_failure = await reauth_counters(db, email)
+        monkeypatch.undo()
+        retry = await http.post(path, json=right, headers=_bearer(laptop))
+    assert failed.status_code == 500
+    assert after_failure == [(0, 0), (2, 0)]  # the typos kept, the right check's slot freed
+    assert retry.status_code == 204
+    assert await reauth_counters(db, email) == ([] if route == "logout_all" else [(0, 0)])
+
+
+def _savepoint_route(route: str, phone_id: str) -> tuple[str, dict[str, str]]:
+    right = {"current_password": PASSWORD}
+    paths = {
+        "revoke_one": f"/api/v1/me/sessions/{phone_id}/revoke",
+        "revoke_others": "/api/v1/me/sessions/revoke-others",
+        "logout_all": "/api/v1/auth/logout-all",
+        "password": "/api/v1/me/password",
+    }
+    if route == "password":
+        right["new_password"] = "Brand-New-Passw0rd-1"
+    return paths[route], right
+
+
+def _break_at_flush(monkeypatch: pytest.MonkeyPatch, failing: str) -> None:
+    """Make the write's flush fail on a CHECK constraint: an audit action the format check
+    refuses, or a negative failed-login count on the password UPDATE."""
+    if failing == "audit_insert":
+        real_record = audit.record
+
+        def bad_action(session: AsyncSession, **kwargs: Any) -> AuditLog:
+            return real_record(session, **{**kwargs, "action": "Not A Valid Action"})
+
+        monkeypatch.setattr(audit, "record", bad_action)
+        return
+    real_replace = me_service._replace_password
+
+    async def negative_count(session: AsyncSession, user: User, *args: Any) -> None:
+        await real_replace(session, user, *args)
+        user.failed_login_count = -1
+
+    monkeypatch.setattr(me_service, "_replace_password", negative_count)
