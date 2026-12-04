@@ -622,7 +622,14 @@ any status; all six deferred units and four new ones (the slot cleanup's failure
 recovery, error hiding and logging, the password-hash failure path, the counter helpers)
 covered. It independently found the savepoint-close defect that review round 9 reported
 (H1), recorded outside its hunt result and fixed in c6d06eb. Final coverage critic:
-RUN4CRITIC
+ran afterwards as a separate agent on the code at c4d3653 (app unchanged since 75ac263).
+Per the `quick` profile and ADR-0013 its accepted work is recorded as deferred, not hunted
+again: the `transaction()` change across all its callers, and the audit row written late on
+the reservation and wrong-password paths, plus four units whose cited lines 75ac263
+replaced. Reading the source, every one of these failure paths leaves the slot held, which
+the stale rule later counts as a failure, so none can grant an extra password check; they
+are carried to the step 4 audit (ROADMAP). Coverage of the final code is therefore partial,
+and is stated so.
 
 Open hardening notes, not vulnerabilities, carried forward: rate limits on every
 password-checking route and refresh, and the anonymous login lockout used to keep an owner
