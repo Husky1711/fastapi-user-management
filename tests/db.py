@@ -12,12 +12,13 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.core.config import DatabaseSettings
+from app.core.config import DatabaseSettings, RedisSettings
 from app.models import AuditLog, User, UserSession
 
 # Read at import time: the autouse fixture in conftest clears app settings from the environment.
 SERVICE_DATABASE_URL = os.getenv("DATABASE__URL", "")
 SERVICE_REDIS_URL = os.getenv("REDIS__URL", "")
+SERVICE_REDIS = RedisSettings(url=SecretStr(SERVICE_REDIS_URL or "redis://localhost:6379/0"))
 
 UNREACHABLE_PASSWORD = "unreachable-db-s3cret"
 UNREACHABLE_DB = DatabaseSettings(

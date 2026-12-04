@@ -13,7 +13,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | --- | --- | --- | --- | --- |
 | 4.1 | GCRA core: one Lua script, atomic, O(1) per key | ✅ | 14 / 14 | CI run 47398652947 (after F1, F2); 4.1-12 = that run |
 | 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | ✅ | 10 / 10 | CI run 47399962463 (after F3); 4.2-10 = that run |
-| 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | 🔄 | 0 / 12 | |
+| 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | 🔄 | 0 / 13 | |
 | 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | 🔄 | 0 / 14 | |
 | 4.5 | Load check: ±1 % at 500 req/s (exit criterion) | 🔄 | 0 / 4 | |
 
@@ -93,8 +93,9 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.3-07 | C6 | Per-user denial not swallowed (old bug) | 429 reaches the client |
 | 4.3-08 | C6 | No raw IP or email in keys, logs or headers | Checked |
 | 4.3-09 | C1 | Limit checked before the body is parsed or a password hashed | No Argon2 work on 429 |
-| 4.3-10 | C8 | Repeat calls after 429 | Still counted; `Retry-After` shrinks with time |
+| 4.3-10 | C8 | Repeat calls after 429 | Denials don't extend the wait (ADR-0008); `Retry-After` shrinks with time; allowed again when it reaches 0 |
 | 4.3-11 | C1 | OpenAPI documents 429 on limited routes | Present |
+| 4.3-13 | C10 | Limiting switched off (development) | Nothing counted, no headers, every request served |
 | 4.3-12 | C12 | Earlier tests still pass | CI green |
 
 ### Section 4.4: Routes and step 3 carry-overs

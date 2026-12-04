@@ -1,0 +1,172 @@
+"""Rate limits on routes (ADR-0008): which policies a route uses, and the per-request gate.
+
+A route declares its `RouteLimits`. The `rate_limit(...)` dependency checks the address- and
+user-based policies before the handler runs. A route whose policies need the email from the
+body (login) gets the gate back unchecked; its service calls `gate.check(email=...)` before
+any password work, so all policies are still checked in one round trip.
+"""
+
+import math
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from enum import Enum
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import Depends, Request, Response
+
+from app.core.client import ClientInfo
+from app.core.config import RateLimitSettings, Settings
+from app.core.deps import client_info, get_current_user
+from app.core.errors import RateLimited, RateLimitUnavailable
+from app.infra.rate_limit import (
+    Decision,
+    LimiterHealth,
+    Policy,
+    RateLimiter,
+    RateLimiterUnavailable,
+    email_subject,
+    ip_email_subject,
+    ip_subject,
+    policy,
+    user_subject,
+)
+from app.services.auth import CurrentUser
+
+
+class Subject(Enum):
+    IP = "ip"
+    USER = "user"  # the signed-in user, or the address if anonymous
+    EMAIL = "email"  # from the request body: checked by the service
+    IP_EMAIL = "ip_email"
+
+
+@dataclass(frozen=True, slots=True)
+class RouteLimits:
+    name: str
+    policies: tuple[tuple[str, Subject], ...]  # (RateLimitSettings field, subject)
+    auth: bool  # fails closed when Redis can't answer
+
+    @property
+    def needs_email(self) -> bool:
+        return any(subject in (Subject.EMAIL, Subject.IP_EMAIL) for _, subject in self.policies)
+
+
+class RateLimitGate:
+    """One request's rate-limit check; sets the `RateLimit-*` headers on the response."""
+
+    def __init__(
+        self,
+        route: RouteLimits,
+        settings: RateLimitSettings,
+        limiter: RateLimiter,
+        health: LimiterHealth,
+        *,
+        ip: str | None,
+        user_id: UUID | None,
+        response: Response,
+    ) -> None:
+        self._route, self._settings, self._limiter, self._health = route, settings, limiter, health
+        self._ip, self._user_id, self._response = ip, user_id, response
+
+    async def check(self, *, email: str | None = None) -> None:
+        """Count this request; raise `RateLimited` (429) or, for an auth route whose limiter
+        is down, `RateLimitUnavailable` (503)."""
+        if not self._settings.enabled:
+            return
+        try:
+            decision = await self._limiter.check(self._checks(email))
+        except RateLimiterUnavailable as error:
+            self._health.failed(error)
+            if self._route.auth and not self._settings.auth_fail_open:
+                raise RateLimitUnavailable from error
+            return  # other routes fail open
+        self._health.succeeded()
+        headers = _headers(decision)
+        if not decision.allowed:
+            raise RateLimited(
+                headers={**headers, "Retry-After": str(_seconds(decision.retry_after))}
+            )
+        self._response.headers.update(headers)
+
+    def _checks(self, email: str | None) -> list[tuple[Policy, str]]:
+        checks: list[tuple[Policy, str]] = []
+        for name, subject in self._route.policies:
+            key = self._subject(subject, email)
+            if key is not None:
+                checks.append((policy(name, getattr(self._settings, name)), key))
+        return checks
+
+    def _subject(self, subject: Subject, email: str | None) -> str | None:
+        match subject:
+            case Subject.IP:
+                return ip_subject(self._ip)
+            case Subject.USER:
+                return user_subject(self._user_id, self._ip)
+            case Subject.EMAIL:
+                return None if email is None else email_subject(email)
+            case Subject.IP_EMAIL:
+                return None if email is None else ip_email_subject(self._ip, email)
+
+
+def _headers(decision: Decision) -> dict[str, str]:
+    return {
+        "RateLimit-Limit": str(decision.limit),
+        "RateLimit-Remaining": str(decision.remaining),
+        "RateLimit-Reset": str(_seconds(decision.reset)),
+    }
+
+
+def _seconds(duration: timedelta) -> int:
+    """Whole seconds, rounded up: a client that waits this long is never early."""
+    return math.ceil(duration.total_seconds())
+
+
+GateFactory = Callable[..., Awaitable[RateLimitGate]]
+
+
+def rate_limit(route: RouteLimits, *, signed_in: bool = False) -> GateFactory:
+    """The dependency for `route`. With `signed_in`, the caller is authenticated first and
+    per-user policies count that user; otherwise per-user policies count the address."""
+
+    def gate_for(
+        request: Request, response: Response, ip: str | None, user: UUID | None
+    ) -> RateLimitGate:
+        state = request.app.state
+        settings: Settings = state.settings
+        return RateLimitGate(
+            route,
+            settings.rate_limit,
+            state.rate_limiter,
+            state.rate_limit_health,
+            ip=ip,
+            user_id=user,
+            response=response,
+        )
+
+    async def finish(gate: RateLimitGate) -> RateLimitGate:
+        if not route.needs_email:  # otherwise the service checks, once it has the email
+            await gate.check()
+        return gate
+
+    if signed_in:
+
+        async def for_user(
+            request: Request,
+            response: Response,
+            client: Annotated[ClientInfo, Depends(client_info)],
+            current: Annotated[CurrentUser, Depends(get_current_user)],
+        ) -> RateLimitGate:
+            return await finish(gate_for(request, response, client.ip, current.user.id))
+
+        return for_user
+
+    async def for_anyone(
+        request: Request,
+        response: Response,
+        client: Annotated[ClientInfo, Depends(client_info)],
+    ) -> RateLimitGate:
+        return await finish(gate_for(request, response, client.ip, None))
+
+    return for_anyone

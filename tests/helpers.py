@@ -11,7 +11,14 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from starlette.types import Message
 
-from app.core.config import DatabaseSettings, Environment, JwtSettings, RedisSettings, Settings
+from app.core.config import (
+    DatabaseSettings,
+    Environment,
+    JwtSettings,
+    RateLimitSettings,
+    RedisSettings,
+    Settings,
+)
 from app.main import create_app
 from app.services.health import HealthCheck
 
@@ -25,8 +32,15 @@ SAFE_REDIS = RedisSettings(url=SecretStr("redis://:r3dis-pass@cache:6379/0"))
 
 # Any: values are forwarded unchanged to Settings' own typed constructor, which validates them.
 def make_settings(**overrides: Any) -> Settings:
-    """Settings for tests: ignores any local .env; override only what a test cares about."""
-    values: dict[str, Any] = {"environment": Environment.TEST}
+    """Settings for tests: ignores any local .env; override only what a test cares about.
+
+    Rate limiting is off by default: every test shares one Redis, and flows that log in or
+    re-enter a password many times on purpose would trip limits meant for real clients.
+    Rate-limit tests turn it on (`rate_limit=RateLimitSettings()`), with their own keys."""
+    values: dict[str, Any] = {
+        "environment": Environment.TEST,
+        "rate_limit": RateLimitSettings(enabled=False),
+    }
     values.update(overrides)
     return Settings(_env_file=None, **values)
 
@@ -41,6 +55,7 @@ def strict_settings(
         "jwt": JwtSettings(secret_key=SecretStr(SAFE_SECRET)),
         "database": SAFE_DB,
         "redis": SAFE_REDIS,
+        "rate_limit": RateLimitSettings(),  # strict environments refuse it switched off
     }
     values.update(overrides)
     return make_settings(**values)
@@ -127,3 +142,11 @@ async def client_for(
     transport = ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
+
+
+def app_of(client: AsyncClient) -> FastAPI:
+    """The app behind a `client_for` / `api_client` client (to swap state in a test)."""
+    transport = client._transport
+    assert isinstance(transport, ASGITransport)
+    assert isinstance(transport.app, FastAPI)
+    return transport.app

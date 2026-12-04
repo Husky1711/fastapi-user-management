@@ -14,9 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionm
 from app.core import clock
 from app.core.deps import Authenticated, Client
 from app.core.security import hash_token, issue_access_token, new_opaque_token
+from app.infra.rate_limit import RateLimiter
 from app.main import create_app
 from app.models import User, UserSession
-from tests.db import service_database_settings
+from tests.db import SERVICE_REDIS, service_database_settings
 from tests.factories import add, new_user
 from tests.helpers import check_ok, client_for, make_settings
 
@@ -30,8 +31,9 @@ async def api_client(
     Commits become savepoints, so a test can call the API and then check the database through
     the same connection. (Not for concurrency tests: one connection runs one query at a time.)
     """
+    values: dict[str, Any] = {"database": service_database_settings(), "redis": SERVICE_REDIS}
     app: FastAPI = create_app(
-        make_settings(database=service_database_settings(), **settings),
+        make_settings(**{**values, **settings}),
         health_checks={"database": check_ok},
         api_routers=routers,
     )
@@ -42,6 +44,8 @@ async def api_client(
             expire_on_commit=False,
             autoflush=False,
         )
+        # Its own keys, so counts never carry over between tests sharing the Redis.
+        app.state.rate_limiter = RateLimiter(app.state.redis, prefix=f"t{uuid.uuid4().hex}")
         async with client_for(app, raise_app_exceptions=False) as http:
             yield http
 

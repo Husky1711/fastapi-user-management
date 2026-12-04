@@ -12,7 +12,7 @@ request writes nothing, so rejected requests don't consume capacity. Time comes 
 
 import hashlib
 import ipaddress
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -21,6 +21,9 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.config import PolicySettings
+from app.core.logging import get_logger
+
+log = get_logger(__name__)
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -103,10 +106,31 @@ class RateLimiterUnavailable(Exception):
     """Redis couldn't answer; the caller decides whether to fail open or closed."""
 
 
+class LimiterHealth:
+    """Logs a Redis outage once when it starts and once when it ends, not per request."""
+
+    def __init__(self) -> None:
+        self.failing = False
+
+    def failed(self, error: RateLimiterUnavailable) -> None:
+        if not self.failing:
+            self.failing = True
+            log.warning("rate limiter unavailable", error=str(error))
+
+    def succeeded(self) -> None:
+        if self.failing:
+            self.failing = False
+            log.info("rate limiter recovered")
+
+
 class RateLimiter:
-    def __init__(self, redis: Redis, *, prefix: str = "rl") -> None:
+    def __init__(
+        self, redis: Redis, *, prefix: str = "rl", clock: Callable[[], datetime] | None = None
+    ) -> None:
+        """`clock` is for tests; by default time comes from Redis, shared by every instance."""
         self._redis = redis
         self._prefix = prefix
+        self._clock = clock
         self._script = redis.register_script(_GCRA)  # EVALSHA, reloaded on NOSCRIPT
 
     def key(self, policy: Policy, subject: str) -> str:
@@ -120,7 +144,8 @@ class RateLimiter:
         """Check (and if allowed, count) one request against every policy, atomically."""
         if not checks:
             raise ValueError("at least one policy to check")
-        args: list[int | str] = ["" if now is None else _to_us(now)]
+        moment = now if now is not None else (self._clock() if self._clock else None)
+        args: list[int | str] = ["" if moment is None else _to_us(moment)]
         for policy, _ in checks:
             args += [policy.interval_us, policy.burst * policy.interval_us]
         keys = [self.key(policy, subject) for policy, subject in checks]
