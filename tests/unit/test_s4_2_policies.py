@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 from starlette.requests import Request
 
-from app.core.config import Environment, PolicySettings, RateLimitSettings
+from app.core.config import Environment, PolicySettings, RateLimitSettings, Settings
 from app.core.deps import client_info
 from app.infra.rate_limit import (
     email_subject,
@@ -53,7 +53,7 @@ def test_s4_2_02_invalid_or_unknown_policies_are_refused_at_startup(
 ) -> None:
     monkeypatch.setenv(variable, value)
     with pytest.raises(ValidationError):
-        make_settings()
+        Settings(_env_file=None)  # read from the environment, as at startup
 
 
 @pytest.mark.parametrize(

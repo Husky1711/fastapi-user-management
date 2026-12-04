@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from redis.asyncio import Redis
+from redis.commands.core import AsyncScript
 from redis.exceptions import RedisError
 
 from app.core.config import PolicySettings
@@ -131,7 +132,7 @@ class RateLimiter:
         self._redis = redis
         self._prefix = prefix
         self._clock = clock
-        self._script = redis.register_script(_GCRA)  # EVALSHA, reloaded on NOSCRIPT
+        self._script: AsyncScript | None = None  # registered on first use
 
     def key(self, policy: Policy, subject: str) -> str:
         """Fixed-length key: the subject (IP, email, user id) is hashed, never stored."""
@@ -150,6 +151,8 @@ class RateLimiter:
             args += [policy.interval_us, policy.burst * policy.interval_us]
         keys = [self.key(policy, subject) for policy, subject in checks]
         try:
+            if self._script is None:  # EVALSHA, reloaded on NOSCRIPT
+                self._script = self._redis.register_script(_GCRA)
             raw = await self._script(keys=keys, args=args)
         except RedisError as error:
             raise RateLimiterUnavailable(type(error).__name__) from error
