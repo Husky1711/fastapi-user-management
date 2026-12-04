@@ -4,10 +4,11 @@ from collections.abc import AsyncIterator
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from tests.db import SERVICE_DATABASE_URL
+from tests.db import SERVICE_DATABASE_URL, SERVICE_REDIS_URL
 from tests.helpers import app_with, check_ok, client_for
 
 APP_ENV_NAMES = frozenset({"ENVIRONMENT", "DEBUG", "APP_NAME", "VERSION"})
@@ -66,3 +67,12 @@ async def db(db_connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
         yield session
     finally:
         await session.close()
+
+
+@pytest.fixture
+async def redis_client() -> AsyncIterator[Redis]:
+    """Client on the real test Redis (only for tests marked `services`). Tests isolate their
+    keys with a unique prefix instead of flushing the shared database."""
+    client = Redis.from_url(SERVICE_REDIS_URL, decode_responses=True)
+    yield client
+    await client.aclose()

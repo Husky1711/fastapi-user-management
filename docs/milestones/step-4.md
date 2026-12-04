@@ -11,7 +11,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 
 | # | Section | Status | Scenarios (pass / total) | Notes |
 | --- | --- | --- | --- | --- |
-| 4.1 | GCRA core: one Lua script, atomic, O(1) per key | 🔄 | 0 / 12 | |
+| 4.1 | GCRA core: one Lua script, atomic, O(1) per key | 🔄 | 0 / 14 | |
 | 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | 🔄 | 0 / 10 | |
 | 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | 🔄 | 0 / 12 | |
 | 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | 🔄 | 0 / 14 | |
@@ -53,12 +53,14 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.1-03 | C3 | Request exactly when the TAT window frees one cell | Allowed (boundary), 1 µs earlier denied |
 | 4.1-04 | C1 | Remaining and reset values | Match the GCRA formulas for several states |
 | 4.1-05 | C7 | 200 concurrent checks on one key, limit 50 | Exactly 50 allowed (atomic script) |
-| 4.1-06 | C8 | Denied requests still counted | A client sending while denied stays denied |
+| 4.1-06 | C8 | A client keeps sending while denied (ADR-0008: rejected requests don't consume capacity) | Each denial writes nothing; the client is allowed again exactly when a cell frees, not later |
 | 4.1-07 | C10 | Key TTL | Expires after the burst window; memory per key constant |
-| 4.1-08 | C9 | Redis down / timeout / `NOSCRIPT` | Typed error; `NOSCRIPT` reloads once |
-| 4.1-09 | C2 | Clock going backwards (instance skew) | Never negative remaining; no crash |
+| 4.1-08 | C9 | Redis down or timing out; the script cache flushed (`NOSCRIPT`) | Down: typed `RateLimiterUnavailable`; flushed: the script reloads and the check succeeds |
+| 4.1-09 | C2 | Time going backwards between checks (a caller's clock behind another's); default time from Redis | Never negative remaining, no crash; without an explicit time the script uses Redis `TIME`, one clock for every instance |
 | 4.1-10 | C6 | Subject with Redis-special characters, very long subject | Hashed key; fixed length |
 | 4.1-11 | C1 | One round trip per check | Command counter = 1 |
+| 4.1-13 | C10 | Two policies in one check, one of them exhausted | Denied; neither key changes (all or nothing); the decision reports the tighter policy |
+| 4.1-14 | C2 | A policy with zero rate, burst or period | Refused when built (`ValueError`) |
 | 4.1-12 | C12 | Earlier tests still pass | CI green |
 
 ### Section 4.2: Policies and settings

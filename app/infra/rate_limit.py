@@ -1,0 +1,145 @@
+"""Rate limiting with the Generic Cell Rate Algorithm in one Redis Lua script (ADR-0008).
+
+Each (policy, subject) key holds one number, the theoretical arrival time (TAT) in
+microseconds. A policy allows `burst` requests at once and refills at `rate` per `period`:
+the emission interval is `period / rate`, the tolerance `burst * interval`. A request is
+allowed when `max(TAT, now) + interval - tolerance <= now`.
+
+All policies of one request are checked in a single script call, all or nothing: a denied
+request writes nothing, so rejected requests don't consume capacity. Time comes from Redis
+`TIME` unless the caller passes it (tests), so every app instance shares one clock.
+"""
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+# KEYS: one per policy. ARGV[1]: now in µs, or "" to use Redis TIME. Then per policy, in
+# KEYS order: emission interval and tolerance, both in µs.
+# Returns: allowed (1/0), retry after (µs), then per policy: remaining, reset (µs).
+_GCRA = """
+local now = tonumber(ARGV[1])
+if now == nil then
+  local t = redis.call('TIME')
+  now = tonumber(t[1]) * 1000000 + tonumber(t[2])
+end
+local allowed, retry_after = 1, 0
+local new_tats, result = {}, {}
+for i, key in ipairs(KEYS) do
+  local interval = tonumber(ARGV[2 * i])
+  local tolerance = tonumber(ARGV[2 * i + 1])
+  local tat = tonumber(redis.call('GET', key) or now)
+  if tat < now then tat = now end
+  local new_tat = tat + interval
+  local allow_at = new_tat - tolerance
+  if allow_at > now then
+    allowed = 0
+    if allow_at - now > retry_after then retry_after = allow_at - now end
+    new_tats[i] = tat
+  else
+    new_tats[i] = new_tat
+  end
+end
+for i, key in ipairs(KEYS) do
+  local interval = tonumber(ARGV[2 * i])
+  local tolerance = tonumber(ARGV[2 * i + 1])
+  local tat = new_tats[i]
+  if allowed == 1 then
+    -- '%.0f': Lua 5.1 would turn a µs timestamp into a string with '%.14g' and round it.
+    local ttl_ms = math.max(1, math.ceil((tat - now) / 1000))
+    redis.call('SET', key, string.format('%.0f', tat), 'PX', ttl_ms)
+  end
+  local remaining = math.floor((tolerance - (tat - now)) / interval)
+  if remaining < 0 then remaining = 0 end
+  result[#result + 1] = remaining
+  result[#result + 1] = math.max(0, tat - now)
+end
+table.insert(result, 1, retry_after)
+table.insert(result, 1, allowed)
+return result
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Policy:
+    """`rate` requests per `period`, with up to `burst` at once."""
+
+    name: str
+    rate: int
+    period: timedelta
+    burst: int
+
+    def __post_init__(self) -> None:
+        if self.rate < 1 or self.burst < 1 or self.period <= timedelta(0):
+            raise ValueError(f"rate-limit policy {self.name!r}: rate, burst and period must be > 0")
+
+    @property
+    def interval_us(self) -> int:
+        return max(1, round(self.period / timedelta(microseconds=1) / self.rate))
+
+
+@dataclass(frozen=True, slots=True)
+class Decision:
+    """The outcome for one request, reported for its most restrictive policy."""
+
+    allowed: bool
+    limit: int  # that policy's burst
+    remaining: int
+    reset: timedelta  # until that policy is back to its full burst
+    retry_after: timedelta  # zero when allowed
+
+
+class RateLimiterUnavailable(Exception):
+    """Redis couldn't answer; the caller decides whether to fail open or closed."""
+
+
+class RateLimiter:
+    def __init__(self, redis: Redis, *, prefix: str = "rl") -> None:
+        self._redis = redis
+        self._prefix = prefix
+        self._script = redis.register_script(_GCRA)  # EVALSHA, reloaded on NOSCRIPT
+
+    def key(self, policy: Policy, subject: str) -> str:
+        """Fixed-length key: the subject (IP, email, user id) is hashed, never stored."""
+        digest = hashlib.sha256(subject.encode()).hexdigest()[:32]
+        return f"{self._prefix}:{policy.name}:{digest}"
+
+    async def check(
+        self, checks: Sequence[tuple[Policy, str]], *, now: datetime | None = None
+    ) -> Decision:
+        """Check (and if allowed, count) one request against every policy, atomically."""
+        if not checks:
+            raise ValueError("at least one policy to check")
+        args: list[int | str] = ["" if now is None else _to_us(now)]
+        for policy, _ in checks:
+            args += [policy.interval_us, policy.burst * policy.interval_us]
+        keys = [self.key(policy, subject) for policy, subject in checks]
+        try:
+            raw = await self._script(keys=keys, args=args)
+        except RedisError as error:
+            raise RateLimiterUnavailable(type(error).__name__) from error
+        return _decide([policy for policy, _ in checks], [int(value) for value in raw])
+
+
+def _decide(policies: list[Policy], raw: list[int]) -> Decision:
+    allowed, retry_after = raw[0] == 1, raw[1]
+    per_policy = [(policies[i], raw[2 + 2 * i], raw[3 + 2 * i]) for i in range(len(policies))]
+    policy, remaining, reset = min(per_policy, key=lambda item: (item[1], -item[2]))
+    return Decision(
+        allowed=allowed,
+        limit=policy.burst,
+        remaining=remaining,
+        reset=timedelta(microseconds=reset),
+        retry_after=timedelta(microseconds=retry_after),
+    )
+
+
+def _to_us(moment: datetime) -> int:
+    # Integer arithmetic: timestamp() goes through a float and can lose a microsecond.
+    return (moment - _EPOCH) // timedelta(microseconds=1)
