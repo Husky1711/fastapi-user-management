@@ -30,7 +30,7 @@ LIMITS = RateLimitSettings(login_per_ip=PolicySettings(rate=1, period=MINUTE, bu
 TIGHT = RouteLimits("tight", (("login_per_ip", Subject.IP),), auth=True)
 BOTH = RouteLimits("both", (("global_per_ip", Subject.IP), ("login_per_ip", Subject.IP)), auth=True)
 OPEN = RouteLimits("open", (("login_per_ip", Subject.IP),), auth=False)
-PER_USER = RouteLimits("per_user", (("login_per_ip", Subject.USER),), auth=False)
+PER_USER = RouteLimits("per_user", (("login_per_ip", Subject.SESSION),), auth=False)
 BY_EMAIL = RouteLimits("by_email", (("login_per_ip", Subject.EMAIL),), auth=True)
 
 router = APIRouter()

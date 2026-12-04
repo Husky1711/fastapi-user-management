@@ -30,14 +30,14 @@ from app.infra.rate_limit import (
     ip_email_subject,
     ip_subject,
     policy,
-    user_subject,
+    session_subject,
 )
 from app.services.auth import CurrentUser
 
 
 class Subject(Enum):
     IP = "ip"
-    USER = "user"  # the signed-in user, or the address if anonymous
+    SESSION = "session"  # the signed-in session, or the address if anonymous
     EMAIL = "email"  # from the request body: checked by the service
     IP_EMAIL = "ip_email"
 
@@ -67,11 +67,11 @@ class RateLimitGate:
         health: LimiterHealth,
         *,
         ip: str | None,
-        user_id: UUID | None,
+        session_id: UUID | None,
         response: Response,
     ) -> None:
         self._route, self._settings, self._limiter, self._health = route, settings, limiter, health
-        self._ip, self._user_id, self._response = ip, user_id, response
+        self._ip, self._session_id, self._response = ip, session_id, response
 
     async def check_address(self) -> None:
         """The address policies, checked before authentication or any work on the body, so
@@ -83,8 +83,8 @@ class RateLimitGate:
         auth route whose limiter is down, `RateLimitUnavailable` (503)."""
         await self._count(self._checks(email, address=False))
 
-    def signed_in_as(self, user_id: UUID) -> None:
-        self._user_id = user_id
+    def signed_in_as(self, session_id: UUID) -> None:
+        self._session_id = session_id
 
     async def _count(self, checks: list[tuple[Policy, str]]) -> None:
         if not self._settings.enabled or not checks:
@@ -132,8 +132,8 @@ class RateLimitGate:
         match subject:
             case Subject.IP:
                 return ip_subject(self._ip)
-            case Subject.USER:
-                return user_subject(self._user_id, self._ip)
+            case Subject.SESSION:
+                return session_subject(self._session_id, self._ip)
             case Subject.EMAIL:
                 return None if email is None else email_subject(email)
             case Subject.IP_EMAIL:
@@ -161,7 +161,7 @@ def rate_limit(route: RouteLimits, *, signed_in: bool = False) -> GateFactory:
     per-user policies count that user; otherwise per-user policies count the address."""
 
     def gate_for(
-        request: Request, response: Response, ip: str | None, user: UUID | None
+        request: Request, response: Response, ip: str | None, session: UUID | None
     ) -> RateLimitGate:
         state = request.app.state
         settings: Settings = state.settings
@@ -171,7 +171,7 @@ def rate_limit(route: RouteLimits, *, signed_in: bool = False) -> GateFactory:
             state.rate_limiter,
             state.rate_limit_health,
             ip=ip,
-            user_id=user,
+            session_id=session,
             response=response,
         )
 
@@ -190,7 +190,7 @@ def rate_limit(route: RouteLimits, *, signed_in: bool = False) -> GateFactory:
             gate: Annotated[RateLimitGate, Depends(address_first)],
             current: Annotated[CurrentUser, Depends(get_current_user)],
         ) -> RateLimitGate:
-            gate.signed_in_as(current.user.id)
+            gate.signed_in_as(current.session_id)
             await gate.check()
             return gate
 
@@ -231,7 +231,7 @@ LOGOUT_LIMITS = RouteLimits("logout", (_GLOBAL,), auth=False)
 # a budget slot. Fail closed, like login.
 REAUTH_LIMITS = RouteLimits(
     "reauth",
-    (_GLOBAL, ("reauth_per_user", Subject.USER), ("reauth_per_ip", Subject.IP)),
+    (_GLOBAL, ("reauth_per_session", Subject.SESSION), ("reauth_per_ip", Subject.IP)),
     auth=True,
 )
-ME_LIMITS = RouteLimits("me", (_GLOBAL, ("me_per_user", Subject.USER)), auth=False)
+ME_LIMITS = RouteLimits("me", (_GLOBAL, ("me_per_session", Subject.SESSION)), auth=False)

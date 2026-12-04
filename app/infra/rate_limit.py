@@ -249,6 +249,8 @@ def ip_email_subject(ip: str | None, raw_email: str) -> str:
     return f"{ip_subject(ip)}|{email_subject(raw_email)}"
 
 
-def user_subject(user_id: UUID | None, ip: str | None) -> str:
-    """Per user when signed in; an anonymous caller is counted by address instead."""
-    return ip_subject(ip) if user_id is None else f"user:{user_id}"
+def session_subject(session_id: UUID | None, ip: str | None) -> str:
+    """Per signed-in session (family), not per user: a stolen session can only spend its
+    own allowance, never block the owner's other sessions (step 4 audit run 5). An
+    anonymous caller is counted by address instead."""
+    return ip_subject(ip) if session_id is None else f"session:{session_id}"

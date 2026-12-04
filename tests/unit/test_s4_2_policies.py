@@ -14,7 +14,7 @@ from app.infra.rate_limit import (
     ip_email_subject,
     ip_subject,
     policy,
-    user_subject,
+    session_subject,
 )
 from tests.helpers import make_settings, strict_settings
 
@@ -77,8 +77,8 @@ def test_s4_2_04_each_kind_of_subject_counts_separately() -> None:
         ip_subject("203.0.113.9"),
         email_subject("ann@example.com"),
         ip_email_subject("203.0.113.9", "ann@example.com"),
-        user_subject(uuid.uuid4(), "203.0.113.9"),
-        user_subject(uuid.uuid4(), "203.0.113.9"),
+        session_subject(uuid.uuid4(), "203.0.113.9"),
+        session_subject(uuid.uuid4(), "203.0.113.9"),
     }
     assert len(subjects) == 5
 
@@ -111,5 +111,5 @@ def test_s4_2_07_ipv6_is_limited_per_64_and_mapped_ipv4_per_address() -> None:
 
 
 def test_s4_2_09_an_anonymous_caller_is_counted_by_address() -> None:
-    assert user_subject(None, "203.0.113.9") == ip_subject("203.0.113.9")
-    assert user_subject(None, None) == ip_subject(None) == "ip:unknown"
+    assert session_subject(None, "203.0.113.9") == ip_subject("203.0.113.9")
+    assert session_subject(None, None) == ip_subject(None) == "ip:unknown"

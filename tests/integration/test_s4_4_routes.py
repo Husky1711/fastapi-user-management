@@ -121,7 +121,7 @@ async def test_s4_4_04_reentry_guessing_is_limited_without_taking_a_budget_slot(
     db_connection: AsyncConnection, db: AsyncSession, route: str
 ) -> None:
     """On all four routes that ask for the password again (review round 1, H3)."""
-    limits = RateLimitSettings(reauth_per_user=TIGHT)
+    limits = RateLimitSettings(reauth_per_session=TIGHT)
     async with api_client(db_connection, rate_limit=limits) as http:
         email = await _signup(http)
         owner, phone = (await _login(http, email)).json(), (await _login(http, email)).json()
@@ -187,7 +187,7 @@ async def test_s4_4_09_a_real_user_journey_is_never_limited(
 async def test_s4_4_13_one_users_reentry_limit_is_not_spent_by_another(
     db_connection: AsyncConnection,
 ) -> None:
-    limits = RateLimitSettings(reauth_per_user=TIGHT)
+    limits = RateLimitSettings(reauth_per_session=TIGHT)
     async with api_client(db_connection, rate_limit=limits) as http:
         alice = (await _login(http, await _signup(http))).json()
         bob = (await _login(http, await _signup(http))).json()
@@ -210,8 +210,8 @@ async def test_s4_4_15_every_other_limited_route_answers_429_when_over_its_limit
     settings = {
         "signup": RateLimitSettings(signup_per_ip=TIGHT),
         "logout": RateLimitSettings(global_per_ip=TIGHT),
-        "profile": RateLimitSettings(me_per_user=TIGHT),
-        "sessions": RateLimitSettings(me_per_user=TIGHT),
+        "profile": RateLimitSettings(me_per_session=TIGHT),
+        "sessions": RateLimitSettings(me_per_session=TIGHT),
     }[route]
     user = await signed_in(db)
     async with api_client(db_connection, rate_limit=settings) as http:

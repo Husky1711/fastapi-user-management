@@ -209,9 +209,9 @@ class RateLimitSettings(_Section):
     login_per_ip_hour: PolicySettings = _policy(100, 60 * _MINUTE, 100)
     signup_per_ip: PolicySettings = _policy(10, 60 * _MINUTE, 5)
     refresh_per_ip: PolicySettings = _policy(60, _MINUTE, 30)
-    reauth_per_user: PolicySettings = _policy(10, 15 * _MINUTE, 5)
+    reauth_per_session: PolicySettings = _policy(10, 15 * _MINUTE, 5)
     reauth_per_ip: PolicySettings = _policy(30, 15 * _MINUTE, 10)
-    me_per_user: PolicySettings = _policy(120, _MINUTE, 60)
+    me_per_session: PolicySettings = _policy(120, _MINUTE, 60)
 
 
 class Settings(BaseSettings):
