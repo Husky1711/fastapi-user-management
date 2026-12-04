@@ -1,17 +1,21 @@
 """Step 4, section 4.4: limits on the real auth and `/me` routes, and step 3's carry-overs."""
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
+from app.core import clock
 from app.core.config import PolicySettings, RateLimitSettings
+from app.infra.rate_limit import RateLimiter
 from app.models import User
-from tests.api import api_client
+from tests.api import api_client, signed_in
 from tests.db import SERVICES, reauth_counters
+from tests.helpers import app_of
 
 pytestmark = SERVICES
 
@@ -90,24 +94,40 @@ async def test_s4_4_03b_successful_logins_are_never_limited_by_address_and_email
 ) -> None:
     async with api_client(db_connection, rate_limit=RateLimitSettings()) as http:
         email = await _signup(http)
-        logins = [await _login(http, email) for _ in range(5)]  # burst is 3
-    assert [login.status_code for login in logins] == [200] * 5
+        logins = [await _login(http, email) for _ in range(8)]  # per-email burst 5, ip+email 3
+    assert [login.status_code for login in logins] == [200] * 8  # review round 1, M3
 
 
+REENTRY_ROUTES = ["revoke_others", "logout_all", "password", "end_other_device"]
+
+
+async def _reentry(http: AsyncClient, route: str, owner: Any, phone: Any, password: str) -> Any:
+    body: dict[str, str] = {"current_password": password}
+    if route == "revoke_others":
+        path = f"{API}/me/sessions/revoke-others"
+    elif route == "logout_all":
+        path = f"{API}/auth/logout-all"
+    elif route == "password":
+        path, body = f"{API}/me/password", {**body, "new_password": "Brand-New-Passw0rd-1"}
+    else:
+        listing = (await http.get(f"{API}/me/sessions", headers=_bearer(phone))).json()
+        phone_id = next(item["id"] for item in listing["items"] if item["current"])
+        path = f"{API}/me/sessions/{phone_id}/revoke"
+    return await http.post(path, json=body, headers=_bearer(owner))
+
+
+@pytest.mark.parametrize("route", REENTRY_ROUTES)
 async def test_s4_4_04_reentry_guessing_is_limited_without_taking_a_budget_slot(
-    db_connection: AsyncConnection, db: AsyncSession
+    db_connection: AsyncConnection, db: AsyncSession, route: str
 ) -> None:
+    """On all four routes that ask for the password again (review round 1, H3)."""
     limits = RateLimitSettings(reauth_per_user=TIGHT)
     async with api_client(db_connection, rate_limit=limits) as http:
         email = await _signup(http)
-        tokens = (await _login(http, email)).json()
-        path = f"{API}/me/sessions/revoke-others"
-        answers = [
-            await http.post(path, json={"current_password": f"Typo-{n}"}, headers=_bearer(tokens))
-            for n in range(3)
-        ]
+        owner, phone = (await _login(http, email)).json(), (await _login(http, email)).json()
+        answers = [await _reentry(http, route, owner, phone, f"Typo-{n}") for n in range(3)]
     assert [a.status_code for a in answers] == [401, 401, 429]
-    assert await reauth_counters(db, email) == [(2, 0)]  # the 429 took no slot
+    assert (await reauth_counters(db, email))[0] == (2, 0)  # the 429 took no slot
 
 
 async def test_s4_4_05_refresh_attempts_are_limited_per_address(
@@ -179,3 +199,75 @@ async def test_s4_4_13_one_users_reentry_limit_is_not_spent_by_another(
         bobs = await http.post(path, json={"current_password": PASSWORD}, headers=_bearer(bob))
     assert [a.status_code for a in alices] == [401, 401, 429]
     assert bobs.status_code == 204  # same address, another user
+
+
+@pytest.mark.parametrize("route", ["signup", "logout", "profile", "sessions"])
+async def test_s4_4_15_every_other_limited_route_answers_429_when_over_its_limit(
+    db_connection: AsyncConnection, db: AsyncSession, route: str
+) -> None:
+    """Behaviour, not only OpenAPI (review round 1, H3); login, refresh and the re-entry
+    routes are covered by 4.4-02/03, 4.4-05 and 4.4-04."""
+    settings = {
+        "signup": RateLimitSettings(signup_per_ip=TIGHT),
+        "logout": RateLimitSettings(global_per_ip=TIGHT),
+        "profile": RateLimitSettings(me_per_user=TIGHT),
+        "sessions": RateLimitSettings(me_per_user=TIGHT),
+    }[route]
+    user = await signed_in(db)
+    async with api_client(db_connection, rate_limit=settings) as http:
+        answers = []
+        for n in range(3):
+            if route == "signup":
+                body = {"email": f"s{n}-{uuid.uuid4().hex[:8]}@example.com", "password": PASSWORD}
+                answers.append(await http.post(f"{API}/auth/signup", json=body))
+            elif route == "logout":
+                answers.append(await http.post(f"{API}/auth/logout", headers=user.headers))
+            else:
+                path = f"{API}/me" if route == "profile" else f"{API}/me/sessions"
+                answers.append(await http.get(path, headers=user.headers))
+    expected = {"signup": [202, 202], "logout": [204, 401]}.get(route, [200, 200])
+    assert [a.status_code for a in answers] == [*expected, 429]
+
+
+async def test_s4_4_16_a_slow_guesser_following_retry_after_never_locks_the_account(
+    db_connection: AsyncConnection, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review round 1, H1: one address guessing one account for two hours, each guess as
+    soon as `Retry-After` allows. Failures age out after the lockout window, and the source
+    gets at most 4 per window, so the account is never locked."""
+    moment = [datetime(2026, 12, 5, 9, 0, tzinfo=UTC)]
+    monkeypatch.setattr(clock, "now", lambda: moment[0])
+    async with api_client(db_connection, rate_limit=RateLimitSettings()) as http:
+        app = app_of(http)
+        app.state.rate_limiter = RateLimiter(
+            app.state.redis, prefix=f"t{uuid.uuid4().hex}", clock=lambda: moment[0]
+        )
+        email = await _signup(http)
+        refused = 0
+        while moment[0] < datetime(2026, 12, 5, 11, 0, tzinfo=UTC):
+            answer = await _login(http, email, "Wrong-Guess-1")
+            user = (await db.execute(select(User).where(User.email == email))).scalar_one()
+            assert user.locked_until is None, moment[0]
+            if answer.status_code == 429:
+                refused += 1
+                moment[0] += timedelta(seconds=int(answer.headers["Retry-After"]))
+            else:
+                assert answer.status_code == 401
+                moment[0] += timedelta(seconds=1)
+        owner = await _login(http, email)
+    assert refused > 5  # the limit did the work
+    assert owner.status_code in (200, 429)  # never 401 "locked"; at worst a short wait
+
+
+async def test_s4_4_17_failures_spread_beyond_the_window_never_add_up(
+    db_connection: AsyncConnection, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    moment = [datetime(2026, 12, 5, 9, 0, tzinfo=UTC)]
+    monkeypatch.setattr(clock, "now", lambda: moment[0])
+    async with api_client(db_connection) as http:  # limits off: only the account counter
+        email = await _signup(http)
+        for _ in range(6):
+            assert (await _login(http, email, "Wrong-Guess-1")).status_code == 401
+            moment[0] += timedelta(minutes=16)  # just past the 15-minute window
+    user = (await db.execute(select(User).where(User.email == email))).scalar_one()
+    assert (user.failed_login_count, user.locked_until) == (1, None)

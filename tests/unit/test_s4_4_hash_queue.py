@@ -71,13 +71,29 @@ def test_s4_4_12_queue_bound_out_of_range_is_refused(queue: int) -> None:
         AuthSettings(anonymous_hash_queue=queue)
 
 
-@pytest.mark.parametrize(("burst", "allowed"), [(4, True), (5, False), (9, False)])
-def test_s4_4_12_the_source_limit_must_stay_below_the_lockout(burst: int, allowed: bool) -> None:
+@pytest.mark.parametrize(
+    ("burst", "rate", "period", "allowed"),
+    [
+        (3, 3, timedelta(minutes=30), True),  # 3 + 1 refilled in 15 min = 4 < 5
+        (4, 3, timedelta(minutes=30), False),  # 4 + 1 = 5
+        (3, 4, timedelta(minutes=15), False),  # 3 + 4 = 7: refills count (review round 1, H1)
+        (2, 2, timedelta(minutes=15), True),  # 2 + 2 = 4
+    ],
+)
+def test_s4_4_12_a_source_can_never_reach_the_lockout_within_its_window(
+    burst: int, rate: int, period: timedelta, allowed: bool
+) -> None:
     limits = RateLimitSettings(
-        login_per_ip_email=PolicySettings(rate=burst, period=timedelta(minutes=15), burst=burst)
+        login_per_ip_email=PolicySettings(rate=rate, period=period, burst=burst)
     )
     if allowed:
-        make_settings(rate_limit=limits)  # lockout threshold 5
+        make_settings(rate_limit=limits)  # lockout: 5 failures within 15 minutes
     else:
-        with pytest.raises(ValidationError, match="must be below AUTH__LOCKOUT_THRESHOLD"):
+        with pytest.raises(ValidationError, match="reach AUTH__LOCKOUT_THRESHOLD"):
             make_settings(rate_limit=limits)
+
+
+def test_s4_4_12_the_anonymous_queue_must_drain_before_a_reentry_slot_goes_stale() -> None:
+    with pytest.raises(ValidationError, match="AUTH__ANONYMOUS_HASH_QUEUE"):
+        make_settings(auth=AuthSettings(anonymous_hash_queue=10_000, password_hash_workers=1))
+    make_settings(auth=AuthSettings(anonymous_hash_queue=32, password_hash_workers=4))

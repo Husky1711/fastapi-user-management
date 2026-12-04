@@ -72,7 +72,10 @@ logins.
 **`core/deps.py` and services.** `get_current_user` in `core/deps.py` calls
 `services.auth.authenticate`, while services import other `core` modules. This one
 dependency from `core` to `services` is deliberate: `deps.py` is the FastAPI glue that turns
-a request into service inputs, and it is the only `core` module that imports a service.
+a request into service inputs. `core/rate_limiting.py` is the same kind of glue for rate
+limits (the route policy table and the per-request gate, ADR-0008): it uses `deps.py`'s
+current user and the limiter in `infra/rate_limit.py`. These two are the only `core` modules
+that import a service or infra; every other `core` module stays free of them.
 
 ## 3. Folder layout
 
@@ -84,6 +87,7 @@ app/
     config.py             # Settings (pydantic-settings); production safety checks
     security.py           # Argon2 hashing, JWT encode/decode, token hashing
     deps.py               # get_db, get_current_user, get_current_org, require_permission, client_info
+    rate_limiting.py      # route rate-limit policies and the per-request gate (FastAPI glue)
     errors.py             # AppError hierarchy + RFC 9457 problem+json handlers
     logging.py            # structured JSON logging to stdout; request id context
     middleware.py         # request id, security headers, access log; error boundary (500s); body-size limit (413)

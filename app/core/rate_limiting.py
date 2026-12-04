@@ -73,13 +73,24 @@ class RateLimitGate:
         self._route, self._settings, self._limiter, self._health = route, settings, limiter, health
         self._ip, self._user_id, self._response = ip, user_id, response
 
+    async def check_address(self) -> None:
+        """The address policies, checked before authentication or any work on the body, so
+        a flood of bad tokens or bodies is counted too (step 4 review round 1, M1)."""
+        await self._count(self._checks(None, address=True))
+
     async def check(self, *, email: str | None = None) -> None:
-        """Count this request; raise `RateLimited` (429) or, for an auth route whose limiter
-        is down, `RateLimitUnavailable` (503)."""
-        if not self._settings.enabled:
+        """The remaining (user and email) policies. Raise `RateLimited` (429) or, for an
+        auth route whose limiter is down, `RateLimitUnavailable` (503)."""
+        await self._count(self._checks(email, address=False))
+
+    def signed_in_as(self, user_id: UUID) -> None:
+        self._user_id = user_id
+
+    async def _count(self, checks: list[tuple[Policy, str]]) -> None:
+        if not self._settings.enabled or not checks:
             return
         try:
-            decision = await self._limiter.check(self._checks(email))
+            decision = await self._limiter.check(checks)
         except RateLimiterUnavailable as error:
             self._health.failed(error)
             if self._route.auth and not self._settings.auth_fail_open:
@@ -105,8 +116,9 @@ class RateLimitGate:
         except RateLimiterUnavailable as error:
             self._health.failed(error)
 
-    def _checks(self, email: str | None) -> list[tuple[Policy, str]]:
-        return [check for _, check in self._named_checks(email)]
+    def _checks(self, email: str | None, *, address: bool) -> list[tuple[Policy, str]]:
+        names = {name for name, subject in self._route.policies if subject is Subject.IP}
+        return [check for name, check in self._named_checks(email) if (name in names) is address]
 
     def _named_checks(self, email: str | None) -> list[tuple[str, tuple[Policy, str]]]:
         checks: list[tuple[str, tuple[Policy, str]]] = []
@@ -163,34 +175,39 @@ def rate_limit(route: RouteLimits, *, signed_in: bool = False) -> GateFactory:
             response=response,
         )
 
-    async def finish(gate: RateLimitGate) -> RateLimitGate:
-        if not route.needs_email:  # otherwise the service checks, once it has the email
-            await gate.check()
-        return gate
-
-    if signed_in:
-
-        async def for_user(
-            request: Request,
-            response: Response,
-            client: Annotated[ClientInfo, Depends(client_info)],
-            current: Annotated[CurrentUser, Depends(get_current_user)],
-        ) -> RateLimitGate:
-            return await finish(gate_for(request, response, client.ip, current.user.id))
-
-        return for_user
-
-    async def for_anyone(
+    async def address_first(
         request: Request,
         response: Response,
         client: Annotated[ClientInfo, Depends(client_info)],
     ) -> RateLimitGate:
-        return await finish(gate_for(request, response, client.ip, None))
+        gate = gate_for(request, response, client.ip, None)
+        await gate.check_address()
+        return gate
+
+    if signed_in:
+
+        async def for_user(  # `gate` first: FastAPI resolves it before authenticating
+            gate: Annotated[RateLimitGate, Depends(address_first)],
+            current: Annotated[CurrentUser, Depends(get_current_user)],
+        ) -> RateLimitGate:
+            gate.signed_in_as(current.user.id)
+            await gate.check()
+            return gate
+
+        return for_user
+
+    async def for_anyone(
+        gate: Annotated[RateLimitGate, Depends(address_first)],
+    ) -> RateLimitGate:
+        if not route.needs_email:  # otherwise the service checks, once it has the email
+            await gate.check()
+        return gate
 
     return for_anyone
 
 
-# The routes' limits. Every route also counts toward the per-address global policy.
+# The routes' limits. Every route also counts toward the per-address global policy, checked
+# before authentication.
 _GLOBAL = ("global_per_ip", Subject.IP)
 SIGNUP_LIMITS = RouteLimits("signup", (_GLOBAL, ("signup_per_ip", Subject.IP)), auth=True)
 LOGIN_LIMITS = RouteLimits(
@@ -198,11 +215,14 @@ LOGIN_LIMITS = RouteLimits(
     (
         _GLOBAL,
         ("login_per_ip", Subject.IP),
+        ("login_per_ip_hour", Subject.IP),
         ("login_per_email", Subject.EMAIL),
         ("login_per_ip_email", Subject.IP_EMAIL),
     ),
     auth=True,
-    refunded_on_success=("login_per_ip_email",),
+    # Successful logins aren't guesses: they don't use up the per-account limits, so an
+    # owner logging in again isn't limited (step 4 review round 1, M3).
+    refunded_on_success=("login_per_email", "login_per_ip_email"),
 )
 REFRESH_LIMITS = RouteLimits("refresh", (_GLOBAL, ("refresh_per_ip", Subject.IP)), auth=True)
 # Signing out must keep working when Redis is down: fails open.

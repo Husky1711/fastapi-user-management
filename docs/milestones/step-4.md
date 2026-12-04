@@ -11,7 +11,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 
 | # | Section | Status | Scenarios (pass / total) | Notes |
 | --- | --- | --- | --- | --- |
-| 4.1 | GCRA core: one Lua script, atomic, O(1) per key | ✅ | 14 / 14 | CI run 47398652947 (after F1, F2); 4.1-12 = that run |
+| 4.1 | GCRA core: one Lua script, atomic, O(1) per key | ✅ | 15 / 15 | CI run 47398652947 (after F1, F2); 4.1-12 = that run |
 | 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | ✅ | 10 / 10 | CI run 47399962463 (after F3); 4.2-10 = that run |
 | 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | ✅ | 13 / 13 | CI run 47401657365 (after F4); 4.3-12 = that run |
 | 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | ✅ | 15 / 15 | CI run 47402866141 (Compose 4.4-10 included); 4.4-11 and 4.4-14 = that run |

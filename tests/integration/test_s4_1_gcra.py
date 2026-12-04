@@ -181,3 +181,28 @@ def test_s4_1_14_a_policy_needs_positive_rate_burst_and_period(
 ) -> None:
     with pytest.raises(ValueError, match="must be > 0"):
         Policy(name="bad", rate=rate, period=period, burst=burst)
+
+
+async def test_s4_1_15_a_refund_gives_one_cell_back_and_never_below_empty(
+    limiter: RateLimiter, redis_client: Redis
+) -> None:
+    """Review round 1 (step 4), M6: refund edge cases."""
+    policy = _policy(burst=2)
+    key = limiter.key(policy, "ip")
+    await limiter.refund([(policy, "ip")], now=NOW)  # nothing stored: nothing happens
+    assert await redis_client.get(key) is None
+    for _ in range(2):
+        await limiter.check([(policy, "ip")], now=NOW)
+    assert not (await limiter.check([(policy, "ip")], now=NOW)).allowed
+    await limiter.refund([(policy, "ip")], now=NOW)  # one back: one more allowed
+    assert (await limiter.check([(policy, "ip")], now=NOW)).allowed
+    assert 0 < await redis_client.pttl(key) <= 2000
+    for _ in range(3):  # more refunds than requests: the key goes, never below empty
+        await limiter.refund([(policy, "ip")], now=NOW)
+    assert await redis_client.get(key) is None
+    unreachable = Redis(host="127.0.0.1", port=1, socket_connect_timeout=1)
+    try:
+        with pytest.raises(RateLimiterUnavailable):
+            await RateLimiter(unreachable).refund([(policy, "ip")], now=NOW)
+    finally:
+        await unreachable.aclose()

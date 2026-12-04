@@ -68,6 +68,9 @@ class User(UUIDPrimaryKey, Timestamps, Base):
     is_platform_admin: Mapped[bool] = mapped_column(default=False, server_default=false())
     failed_login_count: Mapped[int] = mapped_column(default=0, server_default="0")
     locked_until: Mapped[datetime | None]
+    # When the current run of failed logins began; failures count toward the lockout only
+    # within the lockout window from then (step 4 review round 1, H1).
+    failed_login_window_start: Mapped[datetime | None]
     last_login_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
 

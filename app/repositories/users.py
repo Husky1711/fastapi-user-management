@@ -73,18 +73,28 @@ class UserRepository(Repository):
     ) -> FailedLogins | None:
         """Count one failure atomically (one UPDATE, so concurrent failures all count).
 
-        Reaching `threshold` locks the account until `now + lock_for`. Failures during a lock
-        don't extend it (or anyone could keep an account locked forever); a lock that has
-        expired starts the count again. None if the user no longer exists.
+        Reaching `threshold` failures within `lock_for` of the first one locks the account
+        until `now + lock_for`; after that window the count starts again, so a rate-limited
+        source can't add up to a lock over hours (step 4 review round 1, H1). Failures during
+        a lock don't extend it (or anyone could keep an account locked forever); a lock that
+        has expired starts the count again. None if the user no longer exists.
         """
         locked = User.locked_until.is_not(None) & (User.locked_until > now)
         lock_expired = User.locked_until.is_not(None) & (User.locked_until <= now)
-        count = case((lock_expired, 1), else_=User.failed_login_count + 1)
+        new_window = (
+            lock_expired
+            | User.failed_login_window_start.is_(None)
+            | (User.failed_login_window_start <= now - lock_for)
+        )
+        count = case((new_window, 1), else_=User.failed_login_count + 1)
         statement = (
             update(User)
             .where(User.id == user_id)
             .values(
                 failed_login_count=count,
+                failed_login_window_start=case(
+                    (new_window, now), else_=User.failed_login_window_start
+                ),
                 locked_until=case(
                     (locked, User.locked_until),
                     (count >= threshold, now + lock_for),

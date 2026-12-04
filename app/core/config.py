@@ -199,11 +199,14 @@ class RateLimitSettings(_Section):
     # which strict environments refuse; other routes fail open.
     auth_fail_open: bool = False
     global_per_ip: PolicySettings = _policy(300, _MINUTE, 100)
-    login_per_ip: PolicySettings = _policy(20, _MINUTE, 10)
+    login_per_ip: PolicySettings = _policy(10, _MINUTE, 10)
     login_per_email: PolicySettings = _policy(10, 15 * _MINUTE, 5)
-    # Its burst stays below AUTH__LOCKOUT_THRESHOLD: one source hits this limit before it can
-    # lock the account (step 3 review round 5, M1).
-    login_per_ip_email: PolicySettings = _policy(3, 15 * _MINUTE, 3)
+    # Counts failures only (refunded on success). Its burst plus what refills within the
+    # lockout window stays below AUTH__LOCKOUT_THRESHOLD, so one source can never lock the
+    # account (checked at startup; step 3 review round 5 M1, step 4 review round 1 H1).
+    login_per_ip_email: PolicySettings = _policy(3, 30 * _MINUTE, 3)
+    # An hourly ceiling per address, as the old code had (step 4 review round 1, M2).
+    login_per_ip_hour: PolicySettings = _policy(100, 60 * _MINUTE, 100)
     signup_per_ip: PolicySettings = _policy(10, 60 * _MINUTE, 5)
     refresh_per_ip: PolicySettings = _policy(60, _MINUTE, 30)
     reauth_per_user: PolicySettings = _policy(10, 15 * _MINUTE, 5)
@@ -245,10 +248,27 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _source_limited_before_lockout(self) -> Self:
-        """One address guessing one account must be rate limited before it can lock it."""
-        if self.rate_limit.login_per_ip_email.burst >= self.auth.lockout_threshold:
+        """One address guessing one account must never reach the lockout: within any lockout
+        window it gets at most its burst plus the cells that refill meanwhile."""
+        source = self.rate_limit.login_per_ip_email
+        window = timedelta(minutes=self.auth.lockout_minutes)
+        most = source.burst + (window * source.rate) // source.period
+        if most >= self.auth.lockout_threshold:
             raise ValueError(
-                "RATE_LIMIT__LOGIN_PER_IP_EMAIL__BURST must be below AUTH__LOCKOUT_THRESHOLD"
+                "RATE_LIMIT__LOGIN_PER_IP_EMAIL allows a source to reach AUTH__LOCKOUT_THRESHOLD"
+                " within AUTH__LOCKOUT_MINUTES; lower its burst or rate"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _anonymous_queue_drains_before_reauth_timeout(self) -> Self:
+        """A queued anonymous check must finish well before a re-entry slot would be declared
+        stale (ADR-0012); a hash takes well under 1 s, so 1 s each is a safe bound."""
+        worst = self.auth.anonymous_hash_queue / self.auth.password_hash_workers
+        if worst >= self.auth.reauth_pending_timeout_seconds:
+            raise ValueError(
+                "AUTH__ANONYMOUS_HASH_QUEUE / AUTH__PASSWORD_HASH_WORKERS must stay below"
+                " AUTH__REAUTH_PENDING_TIMEOUT_SECONDS"
             )
         return self
 
