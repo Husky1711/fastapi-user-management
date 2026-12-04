@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -149,7 +150,7 @@ async def test_s4_1_11_one_round_trip_per_check(
     policies = [(_policy(), "ip"), (Policy("other", 5, SECOND, 5), "user")]
     await limiter.check(policies, now=NOW)  # the script is loaded now
     calls: list[object] = []
-    real = redis_client.execute_command
+    real: Callable[..., Awaitable[object]] = redis_client.execute_command  # untyped in redis-py
 
     async def counting(*args: object, **kwargs: object) -> object:
         calls.append(args[0])

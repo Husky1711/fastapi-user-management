@@ -122,3 +122,9 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.5-02 | C7 | Several app instances sharing Redis | Same accuracy |
 | 4.5-03 | C9 | p99 overhead of the check | Recorded |
 | 4.5-04 | C12 | Earlier tests still pass | CI green |
+
+## Failure log
+
+| # | Found by | What failed | Cause | Fix | Status |
+| --- | --- | --- | --- | --- | --- |
+| F1 | CI (run 47397623855, at 879f5c3) | 4.1-05: 200 concurrent checks raised `RateLimiterUnavailable: MaxConnectionsError`; Type check: an untyped `execute_command` call in 4.1-11 | (1) A real defect: redis-py's default pool raises when every connection is busy, so a burst would look like Redis being down, and auth routes fail closed. (2) Test typing | (1) `create_redis` uses a `BlockingConnectionPool` (wait up to `REDIS__POOL_TIMEOUT_SECONDS`, size `REDIS__MAX_CONNECTIONS`); the test fixture uses `create_redis`. (2) Typed local alias | Fixed (run RUNID) |

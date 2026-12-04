@@ -65,6 +65,10 @@ class DatabaseSettings(_Section):
 
 class RedisSettings(_Section):
     url: SecretStr = SecretStr(f"redis://:{DEV_REDIS_PASSWORD}@localhost:6379/0")
+    # Connections per app process. A request waits up to `pool_timeout_seconds` for a free
+    # one instead of failing at once, so a burst doesn't look like Redis being down.
+    max_connections: int = Field(default=50, ge=1, le=1000)
+    pool_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
 
 
 class JwtSettings(_Section):
