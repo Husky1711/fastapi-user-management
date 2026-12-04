@@ -1,7 +1,7 @@
 # Milestone 3: Authentication core
 
 - PR: #5
-- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47392742222
+- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47395726828
 - Verdict: **GATE PASSED** (all sections ✅; review round 10 PASS, 9.0/10, its findings fixed without a further round per ADR-0013; security audit runs 1–4: no open findings)
 
 Scenario plans below were written **before** the code (process rule). Ids map to test names
@@ -302,8 +302,8 @@ size caps applied. `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_B
 | F19 | CI test (run 47190649628, at ca6d143) | 3.6-15 expected two sessions' counters, found three | Test fault: the test's own login with the old password (proving the rollback) creates a third session; all three showed 0 failures and 0 running, so the fix held | Expect three rows (b6981a2) | Fixed (run 47191040032) |
 | F20 | CI test (run 47391776381, at b04c845): tests pushed before their fix | 3.6-24 failed in all five variants with the leaked slot (2, 1); 3.6-23 failed too | Expected: review round 9 H1. (3.6-23 also had a test fault, see F21) | Fix c6d06eb | Expected red run; fixed (run 47392742222) |
 | F21 | CI test (run 47392306647, at c6d06eb) | 3.6-23: the logged traceback's last line was not the exception line | Test fault: the app's log handler moves `exc_info` to `exc_text`, and SQLAlchemy errors end with a "Background on this error" link line | Match the exception anywhere in `exc_text` and assert the cleanup's error is absent (dc089bc) | Fixed (run 47392742222) |
-| F22 | CI test (run 47394229176, at 6566771): tests pushed before their fix | 3.6-24 `password-user_update` found `$argon2` in the error log; 3.6-26 (3 variants) found the hash unmasked | Expected: review round 10 M1 | Fix 3e6507f | Expected red run; fixed (run RUNID) |
-| F23 | CI test (run 47394689813, at 3e6507f) | 3.6-24 `password-user_update` still found `$argon2` in the log | Two test faults: the test engine (conftest) didn't set `hide_parameters`, unlike the app's; and the assertion refused even the masked `$argon2id$***`, which PostgreSQL's own "Failing row contains (…)" detail produces (that detail carries the hash and is masked by redaction, as intended) | Test engine matches the app's; assert no *unmasked* hash and no `[parameters:` in what the app's formatter writes (run 47395258893 also failed: `caplog.text` is the text *before* the formatter's redaction); 3.6-27 pins the app engine setting | Fixed (run RUNID) |
+| F22 | CI test (run 47394229176, at 6566771): tests pushed before their fix | 3.6-24 `password-user_update` found `$argon2` in the error log; 3.6-26 (3 variants) found the hash unmasked | Expected: review round 10 M1 | Fix 3e6507f | Expected red run; fixed (run 47395726828) |
+| F23 | CI test (run 47394689813, at 3e6507f) | 3.6-24 `password-user_update` still found `$argon2` in the log | Two test faults: the test engine (conftest) didn't set `hide_parameters`, unlike the app's; and the assertion refused even the masked `$argon2id$***`, which PostgreSQL's own "Failing row contains (…)" detail produces (that detail carries the hash and is masked by redaction, as intended) | Test engine matches the app's; assert no *unmasked* hash and no `[parameters:` in what the app's formatter writes (run 47395258893 also failed: `caplog.text` is the text *before* the formatter's redaction); 3.6-27 pins the app engine setting | Fixed (run 47395726828) |
 
 ## Gate
 
