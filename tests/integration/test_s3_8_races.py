@@ -6,6 +6,7 @@ be blocked by the database, the test waits until PostgreSQL reports it waiting o
 """
 
 import asyncio
+import contextlib
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -884,3 +885,40 @@ async def test_s3_8_20_an_expired_session_is_refused_without_ending_it_as_a_fail
     )
     assert (row.revoked_at, row.revoked_reason) == (None, None)
     assert ended.scalars().all() == []
+
+
+async def test_s3_8_23_a_request_cancelled_during_its_write_leaves_its_slot_to_the_timeout(
+    db_engine: AsyncEngine, pooled_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review round 9 (missing scenario), accepted and pinned (ADR-0012): the right
+    password was checked, then the request is cancelled (client gone) during its write.
+    Cleanup can't run in a cancelled task, so the slot stays held until the timeout; the
+    write is rolled back, and the owner's immediate retry still works."""
+    gate = Gate()
+    password_hash = await security.hash_password(PASSWORD)
+    async with committed_user(db_engine, password_hash) as email, client_for(pooled_app) as http:
+        owner, phone = (await _login(http, email)).json(), (await _login(http, email)).json()
+        monkeypatch.setattr(
+            SessionRepository, "revoke_all", gate.wrap(SessionRepository.revoke_all, after=False)
+        )
+        path, body = "/api/v1/me/sessions/revoke-others", {"current_password": PASSWORD}
+        request = asyncio.ensure_future(http.post(path, json=body, headers=_bearer(owner)))
+        try:
+            async with asyncio.timeout(WAIT_LIMIT_SECONDS):
+                await gate.reached.wait()  # checked, inside the write, holding the user lock
+                request.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await request
+        finally:
+            gate.release.set()
+        async with AsyncSession(db_engine) as session:
+            after_cancel = await reauth_counters(session, email)
+        phone_still_in = await http.get("/api/v1/me", headers=_bearer(phone))
+        retry = await http.post(path, json=body, headers=_bearer(owner))
+        async with AsyncSession(db_engine) as session:
+            after_retry = await reauth_counters(session, email)
+    assert request.cancelled()
+    assert after_cancel == [(0, 1), (0, 0)]  # the owner's slot held; nothing written
+    assert phone_still_in.status_code == 200
+    assert retry.status_code == 204
+    assert after_retry == [(0, 1)]  # the cancelled one waits for the timeout
