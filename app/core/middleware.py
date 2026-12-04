@@ -106,6 +106,70 @@ class ErrorBoundaryMiddleware:
             await internal_error_response()(scope, receive, send)
 
 
+# ASCII digits only: `str.isdigit` also accepts "²", which `int` rejects. A header that
+# isn't a plain number falls through to counting the bytes actually received.
+_DIGITS = re.compile(r"[0-9]+")
+_BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+class BodySizeLimitMiddleware:
+    """Refuse a request body larger than `max_bytes` with 413 before it is read whole.
+
+    A declared `Content-Length` over the limit is refused without reading anything; a body
+    without one (chunked) is read up to the limit and then refused. A body within the limit
+    is buffered (at most `max_bytes`) and replayed to the app unchanged.
+    """
+
+    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] not in _BODY_METHODS:
+            await self.app(scope, receive, send)
+            return
+        declared = Headers(scope=scope).get("content-length")
+        if declared is not None and _declares_more(declared, self.max_bytes):
+            await _too_large()(scope, receive, send)
+            return
+        messages: list[Message] = []
+        size = 0
+        while True:
+            message = await receive()
+            messages.append(message)
+            if message["type"] != "http.request":
+                break  # a disconnect: let the app see it
+            size += len(message.get("body", b""))
+            if size > self.max_bytes:
+                await _too_large()(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+        await self.app(scope, _replay(messages, receive), send)
+
+
+def _declares_more(declared: str, max_bytes: int) -> bool:
+    """True if a plain-number `Content-Length` is over the limit. Compared by length first:
+    `int()` refuses strings over 4300 digits (review round 8, L3)."""
+    if not _DIGITS.fullmatch(declared):
+        return False  # not a plain number: count the bytes actually received instead
+    digits = declared.lstrip("0") or "0"
+    return len(digits) > len(str(max_bytes)) or int(digits) > max_bytes
+
+
+def _too_large() -> Response:
+    return problem_response(413, "request.too_large", "The request body is too large.")
+
+
+def _replay(messages: list[Message], receive: Receive) -> Receive:
+    pending = list(messages)
+
+    async def replayed() -> Message:
+        return pending.pop(0) if pending else await receive()
+
+    return replayed
+
+
 class RequestContextMiddleware:
     """Outermost layer: request id, security headers, one access-log line per request."""
 
@@ -134,9 +198,21 @@ class RequestContextMiddleware:
         # Stays 499 only if the app finished without sending any response (client went away).
         status_code = CLIENT_CLOSED_REQUEST
         response_started = False
+        client_gone = False  # the client disconnected before any response started
+
+        async def tracking_receive() -> Message:
+            nonlocal client_gone
+            message = await receive()
+            if message["type"] == "http.disconnect" and not response_started:
+                client_gone = True
+            return message
 
         async def send_with_headers(message: Message) -> None:
             nonlocal status_code, response_started
+            if client_gone:
+                # Nobody to answer. Frameworks may still try (FastAPI turns a body-read failure
+                # into a 400): drop it, so the request is logged as 499, not 400.
+                return
             if message["type"] == "http.response.start":
                 response_started = True
                 status_code = message["status"]
@@ -144,7 +220,7 @@ class RequestContextMiddleware:
             await send(message)
 
         try:
-            await self.app(scope, receive, send_with_headers)
+            await self.app(scope, tracking_receive, send_with_headers)
         except asyncio.CancelledError:
             # The request was cancelled (e.g. server shutdown): not a server error. status_code
             # stays 499 unless a response had already started.
