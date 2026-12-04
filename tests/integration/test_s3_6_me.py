@@ -518,8 +518,9 @@ async def test_s3_6_23_when_freeing_the_slot_also_fails_the_original_error_stand
     # The app's log handler turns exc_info into exc_text before caplog sees the record.
     unhandled = [r for r in caplog.records if r.getMessage() == "unhandled exception"]
     assert len(unhandled) == 1
-    last_line = (unhandled[0].exc_text or "").strip().splitlines()[-1]
-    assert last_line.startswith("sqlalchemy.exc.OperationalError")  # the write's error
+    traceback = unhandled[0].exc_text or ""
+    assert "sqlalchemy.exc.OperationalError: (builtins.ConnectionResetError)" in traceback
+    assert "RuntimeError" not in traceback  # the cleanup's error neither replaced nor chained
     warning = next(r for r in caplog.records if r.getMessage() == "freeing a re-entry slot failed")
     fields = vars(warning)["structured_fields"]  # app.core.logging keeps fields here
     assert (fields["error"], str(fields["session_id"])) == ("RuntimeError", laptop_id)
