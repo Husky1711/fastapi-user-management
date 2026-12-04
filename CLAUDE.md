@@ -60,6 +60,9 @@ change per commit.
 
 ## Testing, logging and scoring (mandatory)
 
+> **Fast track (owner, 2026-12-05, ADR-0014):** for steps 5–10, `docs/FAST-TRACK.md`
+> replaces the per-section and per-step process below. Read it first; it says where to start.
+
 Full process: `docs/milestones/README.md`. These rules are not optional and are not skipped
 for small changes or to save time.
 

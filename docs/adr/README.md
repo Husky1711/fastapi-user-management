@@ -19,6 +19,7 @@ ADR that supersedes the old one and update the old one's status line.
 | [0011](0011-asvs-level-2-session-defaults.md) | Sessions default to ASVS level 2; ending other sessions needs the password | Accepted (lockout consequence replaced by 0012) |
 | [0012](0012-reauthentication-budget-per-session.md) | Re-entering the password uses a per-session budget, not the account lockout | Accepted |
 | [0013](0013-bounded-gate-cost.md) | Bounded cost for the step gate | Accepted |
+| [0014](0014-fast-track-steps-5-to-10.md) | Fast track for steps 5–10 | Accepted |
 
 ## Template
 
