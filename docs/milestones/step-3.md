@@ -1,8 +1,8 @@
 # Milestone 3: Authentication core
 
 - PR: #5
-- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47191566350
-- Verdict: **GATE IN PROGRESS** (all sections ✅; review rounds 1–7 FAIL, fixes below; security audit re-run (run 2) done; round 8 pending)
+- Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47392742222
+- Verdict: **GATE IN PROGRESS** (all sections ✅; review rounds 1–7 FAIL, round 8 PASS with fixes, round 9 FAIL, fixes below; security audit runs 2–4 done; round 10 pending)
 
 Scenario plans below were written **before** the code (process rule). Ids map to test names
 `test_s3_<section>_<nn>_...`; *CI step* means a named step in the CI workflow.
@@ -16,13 +16,13 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.3 | Request dependencies: `client_info`, `get_current_user` | ✅ | 14 / 14 | CI run 46047567713 (3.3-09 also on the real stack in 3.6-12); 3.3-14 in run 46080870382 |
 | 3.4 | Signup and login: lockout, rehash, session strategies | ✅ | 24 / 25 | CI run 46049595954; 3.4-17 in run 46051473324; 3.4-20/21 in run 46079219114; 3.4-22/23 in run 46080870382; 3.4-24 is a pinned known gap (step 6); 3.4-25 failing first in run 47181716640, passing in 47182215046 |
 | 3.5 | Refresh rotation, reuse detection, logout, logout-all | ✅ | 19 / 19 | CI run 46050265813; 3.5-13 in run 46051473324; 3.5-15 in run 46079219114; 3.5-16 in run 46080870382; 3.5-17..19 in run 46082036988 |
-| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 23 / 23 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515; 3.6-22 in run 47191040032; 3.6-23 in run 47191566350 |
+| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 25 / 25 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515; 3.6-22 in run 47191040032; 3.6-23 in run 47191566350; 3.6-24/25 red first in run 47391776381, passing in run 47392742222 |
 | 3.7 | Carried from step 1: 499 on client disconnect, broader log redaction | ✅ | 9 / 9 | CI run 46052631869; 3.7-09 in run 46080870382 |
-| 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 22 / 22 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297; 3.8-18..20 in run 47185925515; 3.8-18/19 reworked and 3.8-21/22 in run 47191040032 |
+| 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 23 / 23 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297; 3.8-18..20 in run 47185925515; 3.8-18/19 reworked and 3.8-21/22 in run 47191040032; 3.8-23 in run 47392742222 |
 | 3.9 | Request body limit (security audit run 2) | ✅ | 10 / 10 | Failing first in run 47181716640; passing in 47182215046; 3.9-04 in run 47182762724; 3.9-06..09 in run 47185925515; 3.9-10 in run 47191040032 |
-| | **Total** | | **146 / 147** | 89 planned + 58 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2); 3.8-18..20, 3.9-06..09 (review round 7); 3.6-22, 3.6-23, 3.8-21, 3.8-22, 3.9-10 (review round 8) |
+| | **Total** | | **149 / 150** | 89 planned + 61 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2); 3.8-18..20, 3.9-06..09 (review round 7); 3.6-22, 3.6-23, 3.8-21, 3.8-22, 3.9-10 (review round 8); 3.6-24, 3.6-25, 3.8-23 (review round 9) |
 
-**Totals:** 147 scenarios: 146 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 17 (F1–F11, F13, F14, F16–F19); 2 expected red runs (F12, F15: tests pushed before their fixes).
+**Totals:** 150 scenarios: 149 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 18 (F1–F11, F13, F14, F16–F19, F21); 3 expected red runs (F12, F15, F20: tests pushed before their fixes).
 
 ## Design decisions for this step
 
@@ -191,7 +191,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.6-13 | C12 | Earlier tests still pass | CI green | CI run | ✅ |
 | 3.6-14 | C1, C4 | (added, review round 1) Ending your own current session by id | 204; that access token and its refresh token stop working at once; the other device stays | test | ✅ |
 | — | C7 | Covered by 3.5-05 (session races) | | | |
-| 3.6-15 | C9, C10 | (added, review round 2) The database fails inside the password-change write | Generic 500; the whole change rolled back: old password and other devices still work; since review round 8 also: the right password's slot is freed (counters 0/0 on both devices) | test | ✅ |
+| 3.6-15 | C9, C10 | (added, review round 2) The database fails inside the password-change write | Generic 500; the whole change rolled back: old password and other devices still work; since review round 8 also: the right password's slot is freed (counters 0/0 on all three sessions: both devices and the test's later login) | test | ✅ |
 | 3.6-16 | C8, C10 | (added, review round 2; budget check in round 6) Ending the same session twice | 204, then 404 `session.not_found`; one audit entry; the caller's failures and running checks both back at 0 (the right password restored it although the second call found nothing) | test | ✅ |
 | 3.6-17 | C4, C6, C11 | (added, review round 4) Ending another device, revoke-others and logout-all with a stolen access token: no password, wrong password, right password | 422 `auth.current_password_required`; 401 `auth.invalid_credentials` (counted against this session's re-entry budget, not the account lockout, since ADR-0012; audited `auth.reauth_failed`; the other device still works); 204 and the other device is signed out. Logout-all also on the real stack (3.8-10) | test, 3 variants; CI step (Compose) | ✅ |
 | 3.6-18 | C1 | (added, review round 4) Ending this session by id; and with `AUTH__REAUTH_TO_END_SESSIONS=false`, ending another device, revoke-others and logout-all | All 204 without a password | test | ✅ |
@@ -199,7 +199,9 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.6-20 | C6 | (added, review round 5, M1) Anonymous wrong logins lock the account; the owner, signed in, ends the other sessions with the right password | Login refused (locked), but revoke-others 204 and the thief's session is gone | test | ✅ |
 | 3.6-21 | C11, C8, C10 | (added, review round 6, H1; reordered in round 7, M1, so it fails without that fix) The phone is already signed out; two typos, then two clicks with the right password that find nothing, then another typo | 404, 404, then 401 `auth.invalid_credentials`; the owner stays signed in with 1 failure recorded (each 404 click cleared the typos). Without the round 6 fix the second click would answer 409 | test | ✅ |
 | 3.6-22 | C9, C10, C11 | (added, review round 8, M1) Two typos, then the right password whose write fails: revoke-others with the database failing, and password change with the new-password hash failing | 500; the typos stay recorded and the right check's slot is freed (2 failures, 0 running); the owner's immediate retry is checked and succeeds (204), clearing them | test, 2 variants | ✅ |
-| 3.6-23 | C9 | (added, review round 8, M1) The write fails and freeing the slot fails too | The same generic 500 (`server.internal_error`); the cleanup's failure logged as a warning without details; the slot stays held until the timeout (0, 1) | test | ✅ |
+| 3.6-23 | C9 | (added, review round 8, M1; made to discriminate in round 9, L1) The write fails with a database error, then freeing the slot fails with a different error | The 500 and the error boundary's log carry the write's `OperationalError`; the cleanup's `RuntimeError` is neither returned nor chained; it is a warning naming the user and session (type only, no message text); the slot stays held until the timeout (0, 1) | test | ✅ |
+| 3.6-24 | C9, C10, C11 | (added, review round 9, H1; pushed first, red in run 47391776381) Two typos, then the right password whose write fails *as its savepoint closes*: the audit INSERT on all four re-entry routes, and the password UPDATE on password change (a CHECK constraint stands in for any database failure at that point) | 500; the typos stay recorded and the slot is freed (2, 0); the immediate retry succeeds (204) | test, 5 variants | ✅ |
+| 3.6-25 | C9, C10 | (added, review round 9, H1) `transaction()` failing in the block, at the savepoint's flush, and at the outer commit | `UnitOfWork.committing` is False, False, True: only the last may have been applied | test | ✅ |
 | — | C7 | The same flow with the two clicks sent at once: 3.8-18 | | | |
 
 ### Section 3.7: Carried from step 1
@@ -249,6 +251,7 @@ function `test_s3_8_<nn>_...` (variants are its parameters), except 3.8-11 (C12)
 | 3.8-20 | C3, C10 | (added, review round 7, L3) The session expired (not revoked) between authentication and the reservation | Refused as over (`InvalidToken`); not revoked, no `reason`, no "ended after failures" audit entry | test (service level) | ✅ |
 | 3.8-21 | C6, C7 | (added, review round 8, M2) A thief holds all three checks inside Argon2, then refreshes with the stolen refresh token | The new tokens' session has no free slot: a fourth re-entry is 409 and never checked; released, the three fail and the refreshed session ends (access and refresh 401) | test (real pool) | ✅ |
 | 3.8-22 | C9, C7 | (added, review round 8, L2; accepted and pinned) A wrong check outlives the timeout inside Argon2; another wrong re-entry arrives; then the first reports back | The second counts the stale one as a failure (2, 0); the late report counts it again and the session ends after two real wrong guesses: stricter, never in a thief's favour (ADR-0012; step 4 bounds the Argon2 queue) | test (real pool) | ✅ |
+| 3.8-23 | C9, C7 | (added, review round 9; accepted and pinned) The right password was checked, then the request is cancelled (client gone) while its write holds the user lock | The write is rolled back (the other device still signed in); the slot stays held (0, 1) until the timeout; the owner's immediate retry succeeds | test (real pool) | ✅ |
 | — | C2, C5 | N/A: no new input or permission; routes and schemas unchanged (input caps are 3.4-20/21). Setting bounds for `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS` (30–900) are in 3.1-12 | | | |
 
 ### Section 3.9: Request body limit (added after security audit run 2)
@@ -293,8 +296,10 @@ size caps applied. `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_B
 | F15 | CI test (run 47181716640) | 3.4-25 and 3.9-01/02 failed: the right password on a locked, rehash-due account ran `['verify', 'hash']`; oversized bodies answered 422 after being read whole | Expected: tests for the two audit run 2 findings were pushed before their fixes, to prove the findings | Upgrade hash only when `can_log_in`; `BodySizeLimitMiddleware` | Expected red run; fixed (run 47182215046) |
 | F16 | CI type check (run 46085434523, at 4091fc0); found by review round 7, M2, not logged at the time | `mypy --strict`: `test_s3_6_me.py:347: Incompatible types in assignment` and `:352: "str" has no attribute "status_code"` | The new 3.6-21 reused one loop variable for a password string and then for a response | Separate names (commit 0e78fd5); the failure log is now checked against the run list before each review | Fixed (run 46085635297) |
 | F17 | CI type check (run 47185101709, at 504b3fe) | `mypy --strict`: `Module "app.services.auth" does not explicitly export attribute "InvalidToken"` in the new 3.8-20 | Same class as F10: the test referenced a name through a module that only imports it (tests, lint, Compose all passed in that run: 572 passed) | Taken from `app.core.security`, where it is defined (commit b5837a1) | Fixed (run 47185925515) |
-| F18 | CI (run 47188131006 at 6a4beeb, cancelled at the 20-minute limit; run 47190417462 at c654f1b, cancelled by me because it carried the same test) | Type check: `Row[tuple[...]]` rejected (SQLAlchemy 2.1 types `Row` per column). Test job hung after 31 tests of section 3.8 | (1) Wrong annotation; (2) test fault: 3.8-19 and 3.8-22 put the `verify_password` gate in place *before* their own login, so the login stopped at the gate outside any timeout | (1) `Row[int, int, datetime \| None]` (c654f1b); (2) gate installed after the login (ca6d143) | Fixed (run 47191040032) |
+| F18 | CI (run 47188131006 at 6a4beeb, hung in 3.8 and was cancelled by the next push (workflow concurrency group) after about 12 minutes; run 47190417462 at c654f1b, cancelled by me because it carried the same test) | Type check: `Row[tuple[...]]` rejected (SQLAlchemy 2.1 types `Row` per column). Test job hung after 31 tests of section 3.8 | (1) Wrong annotation; (2) test fault: 3.8-19 and 3.8-22 put the `verify_password` gate in place *before* their own login, so the login stopped at the gate outside any timeout | (1) `Row[int, int, datetime \| None]` (c654f1b); (2) gate installed after the login (ca6d143) | Fixed (run 47191040032) |
 | F19 | CI test (run 47190649628, at ca6d143) | 3.6-15 expected two sessions' counters, found three | Test fault: the test's own login with the old password (proving the rollback) creates a third session; all three showed 0 failures and 0 running, so the fix held | Expect three rows (b6981a2) | Fixed (run 47191040032) |
+| F20 | CI test (run 47391776381, at b04c845): tests pushed before their fix | 3.6-24 failed in all five variants with the leaked slot (2, 1); 3.6-23 failed too | Expected: review round 9 H1. (3.6-23 also had a test fault, see F21) | Fix c6d06eb | Expected red run; fixed (run 47392742222) |
+| F21 | CI test (run 47392306647, at c6d06eb) | 3.6-23: the logged traceback's last line was not the exception line | Test fault: the app's log handler moves `exc_info` to `exc_text`, and SQLAlchemy errors end with a "Background on this error" link line | Match the exception anywhere in `exc_text` and assert the cleanup's error is absent (dc089bc) | Fixed (run 47392742222) |
 
 ## Gate
 
@@ -365,7 +370,9 @@ refused, new accepted).
   [reviews/step-3-round-7.md](reviews/step-3-round-7.md). Resolution below.
 - Round 8 (commit 71a53a1): **PASS**, 9.0/10, two Medium findings to fix before merge.
   Verbatim: [reviews/step-3-round-8.md](reviews/step-3-round-8.md). Resolution below.
-- Round 9 (confirmation of the round 8 fixes): pending.
+- Round 9 (commit d4286a1): **FAIL**, 8.9/10, one High finding. Verbatim:
+  [reviews/step-3-round-9.md](reviews/step-3-round-9.md). Resolution below.
+- Round 10: pending.
 
 **Round 1 resolution**
 
@@ -458,6 +465,18 @@ refused, new accepted).
 | L4 | Latest run and 3.6-18 evidence point at the runs that contain them |
 | L5 | The access token's `exp` and `expires_in` are capped at the session's absolute end (3.5-17 asserts `expires_in == 1` at 12 h − 1 s) |
 | Missing scenarios | All added: 3.8-13 (C7 stale re-entry), 3.8-06 (burst), 3.6-20 (lockout vs remedy), 3.6-19 (body), 3.8-05 (counter), 3.5-17 (`expires_in`) |
+
+**Round 9 resolution**
+
+| # | Resolution |
+| --- | --- |
+| H1 | `transaction()` yields a `UnitOfWork` whose `committing` flag is set only once the block and its savepoint succeeded and the outer COMMIT is sent; `reentry_write` frees the slot for every failure before that, including writes flushed as the savepoint closes. Tests pushed first and red (F20): 3.6-24 (audit INSERT failing on all four routes, password UPDATE failing on password change: counters (2, 0), retry 204); 3.6-25 pins the flag (block, flush, commit). ADR-0012 §2 states it. Audit run 4 found the same defect independently |
+| L1 | 3.6-23 rewritten: `release_reauth` fails only on its second call (the cleanup) with a different error; the logged traceback carries the write's `OperationalError` and not the cleanup's error; the warning's fields are checked |
+| L2 | F18 reworded |
+| L3 | Header verdict and the 3.6-15 row updated |
+| L4 | This round: tests first (b04c845, red), then the fix (c6d06eb), then each test change in its own `test:` commit |
+| L5 | The cleanup's warning carries `user_id` and `session_id` (asserted in 3.6-23) |
+| Missing scenarios | Savepoint-close failures: 3.6-24 (all four routes); cleanup failing differently: 3.6-23; cancelled write: 3.8-23 (pinned, falls back to the timeout); a freed slot after a stale conversion: documented in ADR-0012 (same class as 3.8-22, stricter only) |
 
 **Round 8 resolution**
 
@@ -596,6 +615,14 @@ been applied (now only a failed block frees the slot; ids read before the block)
 ratcheting reservation time that a fast instance clock could pin (dropped). Because the
 code changed after the hunt, six covered units were reassigned and are recorded as
 deferred: run 4 audits the final code.
+
+**Run 4 (scoped to `git diff 71a53a1 d4286a1 -- app migrations` and run 3's six deferred
+units).** Same skill and profile, source only, output outside the repository. No findings at
+any status; all six deferred units and four new ones (the slot cleanup's failure and
+recovery, error hiding and logging, the password-hash failure path, the counter helpers)
+covered. It independently found the savepoint-close defect that review round 9 reported
+(H1), recorded outside its hunt result and fixed in c6d06eb. Final coverage critic:
+RUN4CRITIC
 
 Open hardening notes, not vulnerabilities, carried forward: rate limits on every
 password-checking route and refresh, and the anonymous login lockout used to keep an owner

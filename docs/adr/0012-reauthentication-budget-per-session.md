@@ -2,7 +2,8 @@
 
 - Status: Accepted (replaces the lockout consequence of [ADR-0011](0011-asvs-level-2-session-defaults.md))
 - Date: 2026-11-28; amended 2026-12-04 (review round 7: checks still running are counted
-  apart from recorded failures; round 8: a failed write frees its slot, late reports)
+  apart from recorded failures; round 8: a failed write frees its slot, late reports;
+  round 9: also when the write fails as its savepoint closes)
 
 ## Context
 
@@ -32,10 +33,15 @@ account was locked. Step 3 review round 5 found two problems:
    write refused by the re-check only frees the slot. If the work after a right password
    fails (the write's database error, or hashing a new password), the rollback would undo
    that release, so the slot is freed again in a separate unit of work before the error is
-   re-raised (`reentry_write`, `free_reauth_slot`, review round 8): a failed write never
-   later counts as a wrong password, and the owner's retry is checked at once. A failing
-   *commit* is not freed again, because the release may already be applied and a second
-   one could free another running check's slot; that case falls back to the timeout.
+   re-raised (`reentry_write`, `free_reauth_slot`, review round 8). Sessions don't
+   autoflush, so the block's UPDATEs and the audit INSERT are written when its savepoint
+   closes; `transaction()` reports whether it had reached the outer commit
+   (`UnitOfWork.committing`), and every failure before that frees the slot (review
+   round 9). A failed write therefore never later counts as a wrong password, and the
+   owner's retry is checked at once. A failing outer *commit* is not freed again, because
+   the release may already be applied and a second one could free another running check's
+   slot; that case, and a request cancelled during its write (no cleanup can run in a
+   cancelled task, pinned by 3.8-23), fall back to the timeout.
 3. **A full budget with checks still running is "busy", not a failure.** The reservation
    answers 409 `auth.reauth_busy` (audited) and the session stays. This is the owner's
    double-click: two typos, then the right password sent twice at once must not sign the
@@ -76,7 +82,10 @@ account was locked. Step 3 review round 5 found two problems:
   failure by the next reservation, and counted again when it finally reports back (its
   release also takes a newer check's slot, floored at zero). This can only end a session
   sooner, never give an extra guess, and needs Argon2 to take longer than the timeout,
-  which step 4's bounded hash queue prevents (pinned by test 3.8-22). The reservation time
+  which step 4's bounded hash queue prevents (pinned by test 3.8-22). The same holds when a
+  freed slot (`free_reauth_slot`) arrives after a stale conversion already cleared it: the
+  floor at zero may free a newer check's slot early, but the stale slot was already counted
+  as a failure, so the total never exceeds the budget. The reservation time
   is the request's start on the app clock (it can be older than an earlier reservation by
   one lock wait, which only makes a slot stale sooner); instances whose clocks differ by
   more than the timeout would make the same strict error, so instances must run NTP.
