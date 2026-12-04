@@ -36,7 +36,8 @@ async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
 @pytest.fixture
 async def db_engine() -> AsyncIterator[AsyncEngine]:
     """Engine on the real test database (only for tests marked `services`)."""
-    engine = create_async_engine(SERVICE_DATABASE_URL, poolclass=NullPool)
+    # hide_parameters as in app.infra.database.create_engine, so logs look like production's.
+    engine = create_async_engine(SERVICE_DATABASE_URL, poolclass=NullPool, hide_parameters=True)
     yield engine
     await engine.dispose()
 

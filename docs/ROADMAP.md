@@ -24,8 +24,8 @@ How we get from the current code (reviewed at commit `209a9bd`, rated 4/10) to t
 | 0 | Foundation docs | ✅ Done |
 | 1 | Project skeleton & tooling | ✅ Done (review round 5: 9.0/10) |
 | 2 | Database foundation | ✅ Done (review round 3: 8.9/10; Scalability 8 carried to step 3) |
-| 3 | Authentication core | 🔄 Next |
-| 4 | Rate limiting | ⬜ Not started |
+| 3 | Authentication core | ✅ Done (review round 10: 9.0/10) |
+| 4 | Rate limiting | 🔄 Next |
 | 5 | Organizations, memberships & permissions | ⬜ Not started |
 | 6 | Account lifecycle & email | ⬜ Not started |
 | 7 | Platform admin, audit log & events | ⬜ Not started |
@@ -256,7 +256,7 @@ missing CRUD.
 - [ ] Meet the performance targets in `docs/VISION.md` §5
 - [ ] Log writer: shutdown and reconfigure never raise or hang when the queue is full or stdout is stuck (evict for the stop signal, bounded join); `prepare` works on a copy so other handlers keep `exc_info`; stuck-writer test cleans up in `finally` (from step 1 review, R5-01/02/05)
 - [ ] Readiness reports not ready until the database is at the code's migration head (or a documented migration job runs first) (from step 2 review, R1-09)
-- [ ] Engine `hide_parameters=True` (no bound values in database errors), and refuse `DATABASE__ECHO=true` in staging/production (from step 3 audit hardening notes, runs 1 and 2)
+- [ ] Refuse `DATABASE__ECHO=true` in staging/production (from step 3 audit hardening notes, runs 1 and 2; `hide_parameters=True` was done in step 3, review round 10)
 
 **Fixes from review:** blocking calls inside `async` routes; duplicate DB lookups per request;
 120 DB connections per instance; client IP wrong behind a load balancer; no metrics; expired

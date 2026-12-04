@@ -40,8 +40,8 @@ account was locked. Step 3 review round 5 found two problems:
    round 9). A failed write therefore never later counts as a wrong password, and the
    owner's retry is checked at once. A failing outer *commit* is not freed again, because
    the release may already be applied and a second one could free another running check's
-   slot; that case, and a request cancelled during its write (no cleanup can run in a
-   cancelled task, pinned by 3.8-23), fall back to the timeout.
+   slot; that case, and a request cancelled during its write (server shutdown; by choice
+   `CancelledError` isn't caught, pinned by 3.8-23), fall back to the timeout.
 3. **A full budget with checks still running is "busy", not a failure.** The reservation
    answers 409 `auth.reauth_busy` (audited) and the session stays. This is the owner's
    double-click: two typos, then the right password sent twice at once must not sign the

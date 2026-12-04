@@ -1,6 +1,7 @@
 """Section 3.6: the signed-in user's profile, sessions and password."""
 
 import logging
+import re
 import uuid
 from typing import Any, NoReturn
 
@@ -568,8 +569,10 @@ async def test_s3_6_24_a_write_failing_when_its_savepoint_closes_frees_the_slot(
         retry = await http.post(path, json=right, headers=_bearer(laptop))
     assert failed.status_code == 500
     assert "unhandled exception" in caplog.text
-    # No statement parameters in the error log: no password hash, no new password (round 10).
-    assert "$argon2" not in caplog.text
+    # No unmasked password hash and no new password in the log (round 10). PostgreSQL's own
+    # "Failing row contains (…)" detail carries the hash, so redaction must mask it there.
+    assert re.search(r"\$argon2(?:id|i|d)\$(?!\*\*\*)", caplog.text) is None
+    assert "[parameters: (" not in caplog.text
     assert "Brand-New-Passw0rd-1" not in caplog.text
     assert after_failure == [(0, 0), (2, 0)]  # the typos kept, the right check's slot freed
     assert retry.status_code == 204

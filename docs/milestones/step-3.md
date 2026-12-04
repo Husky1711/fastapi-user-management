@@ -2,7 +2,7 @@
 
 - PR: #5
 - Latest CI run (automatic report): https://github.com/Husky1711/fastapi-user-management/actions/runs/47392742222
-- Verdict: **GATE IN PROGRESS** (all sections ✅; review rounds 1–7 FAIL, round 8 PASS with fixes, round 9 FAIL, fixes below; security audit runs 2–4 done; round 10 pending)
+- Verdict: **GATE PASSED** (all sections ✅; review round 10 PASS, 9.0/10, its findings fixed without a further round per ADR-0013; security audit runs 1–4: no open findings)
 
 Scenario plans below were written **before** the code (process rule). Ids map to test names
 `test_s3_<section>_<nn>_...`; *CI step* means a named step in the CI workflow.
@@ -16,13 +16,13 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.3 | Request dependencies: `client_info`, `get_current_user` | ✅ | 14 / 14 | CI run 46047567713 (3.3-09 also on the real stack in 3.6-12); 3.3-14 in run 46080870382 |
 | 3.4 | Signup and login: lockout, rehash, session strategies | ✅ | 24 / 25 | CI run 46049595954; 3.4-17 in run 46051473324; 3.4-20/21 in run 46079219114; 3.4-22/23 in run 46080870382; 3.4-24 is a pinned known gap (step 6); 3.4-25 failing first in run 47181716640, passing in 47182215046 |
 | 3.5 | Refresh rotation, reuse detection, logout, logout-all | ✅ | 19 / 19 | CI run 46050265813; 3.5-13 in run 46051473324; 3.5-15 in run 46079219114; 3.5-16 in run 46080870382; 3.5-17..19 in run 46082036988 |
-| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 25 / 25 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515; 3.6-22 in run 47191040032; 3.6-23 in run 47191566350; 3.6-24/25 red first in run 47391776381, passing in run 47392742222 |
+| 3.6 | `/me`: profile, sessions, revoke, revoke-others, change password | ✅ | 27 / 27 | CI run 46051473324; 3.6-14 in run 46079219114; 3.6-15/16 in run 46080870382; 3.6-17 in run 46083134460; 3.6-18 (all four calls) in run 46083386910; 3.6-19/20 in run 46084208552; 3.6-21 in run 46085635297, reordered in run 47185925515; 3.6-22 in run 47191040032; 3.6-23 in run 47191566350; 3.6-24/25 red first in run 47391776381, passing in run 47392742222 |
 | 3.7 | Carried from step 1: 499 on client disconnect, broader log redaction | ✅ | 9 / 9 | CI run 46052631869; 3.7-09 in run 46080870382 |
 | 3.8 | Security audit fixes: per-user lock order, re-checks under the lock | ✅ | 23 / 23 | Failing first in run 46055289113; passing in 46055748820; extended after review round 1, run 46079219114; 3.8-12 in run 46080870382; 3.8-13 in run 46084208552; 3.8-14 in run 46084765029; 3.8-15..17 in run 46085635297; 3.8-18..20 in run 47185925515; 3.8-18/19 reworked and 3.8-21/22 in run 47191040032; 3.8-23 in run 47392742222 |
 | 3.9 | Request body limit (security audit run 2) | ✅ | 10 / 10 | Failing first in run 47181716640; passing in 47182215046; 3.9-04 in run 47182762724; 3.9-06..09 in run 47185925515; 3.9-10 in run 47191040032 |
-| | **Total** | | **149 / 150** | 89 planned + 61 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2); 3.8-18..20, 3.9-06..09 (review round 7); 3.6-22, 3.6-23, 3.8-21, 3.8-22, 3.9-10 (review round 8); 3.6-24, 3.6-25, 3.8-23 (review round 9) |
+| | **Total** | | **151 / 152** | 89 planned + 63 added during the step: 3.4-19 (step 2 carry-over); 3.2-10, 3.8-01..05 and 3.8-11 (security audit); 3.8-06..10 (review round 1); 3.4-20, 3.4-21, 3.5-15, 3.6-14 (review round 1); 3.3-14, 3.4-22..24, 3.5-16, 3.6-15, 3.6-16, 3.7-09, 3.8-12 (review round 2); 3.5-17..19 (review round 3); 3.2-11, 3.6-17, 3.6-18 (review round 4); 3.6-19, 3.6-20, 3.8-13, 3.8-14 (review round 5); 3.6-21, 3.8-15, 3.8-16, 3.8-17 (review round 6); 3.4-25 and 3.9-01..05 (security audit run 2); 3.8-18..20, 3.9-06..09 (review round 7); 3.6-22, 3.6-23, 3.8-21, 3.8-22, 3.9-10 (review round 8); 3.6-24, 3.6-25, 3.8-23 (review round 9); 3.6-26, 3.6-27 (review round 10) |
 
-**Totals:** 150 scenarios: 149 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 18 (F1–F11, F13, F14, F16–F19, F21); 3 expected red runs (F12, F15, F20: tests pushed before their fixes).
+**Totals:** 152 scenarios: 151 passing, 0 failing, 1 known gap pinned as a strict expected failure (3.4-24, closed in step 6). Failures found and fixed during the step: 19 (F1–F11, F13, F14, F16–F19, F21, F23); 4 expected red runs (F12, F15, F20, F22: tests pushed before their fixes).
 
 ## Design decisions for this step
 
@@ -200,8 +200,10 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 3.6-21 | C11, C8, C10 | (added, review round 6, H1; reordered in round 7, M1, so it fails without that fix) The phone is already signed out; two typos, then two clicks with the right password that find nothing, then another typo | 404, 404, then 401 `auth.invalid_credentials`; the owner stays signed in with 1 failure recorded (each 404 click cleared the typos). Without the round 6 fix the second click would answer 409 | test | ✅ |
 | 3.6-22 | C9, C10, C11 | (added, review round 8, M1) Two typos, then the right password whose write fails: revoke-others with the database failing, and password change with the new-password hash failing | 500; the typos stay recorded and the right check's slot is freed (2 failures, 0 running); the owner's immediate retry is checked and succeeds (204), clearing them | test, 2 variants | ✅ |
 | 3.6-23 | C9 | (added, review round 8, M1; made to discriminate in round 9, L1) The write fails with a database error, then freeing the slot fails with a different error | The 500 and the error boundary's log carry the write's `OperationalError`; the cleanup's `RuntimeError` is neither returned nor chained; it is a warning naming the user and session (type only, no message text); the slot stays held until the timeout (0, 1) | test | ✅ |
-| 3.6-24 | C9, C10, C11 | (added, review round 9, H1; pushed first, red in run 47391776381) Two typos, then the right password whose write fails *as its savepoint closes*: the audit INSERT on all four re-entry routes, and the password UPDATE on password change (a CHECK constraint stands in for any database failure at that point) | 500; the typos stay recorded and the slot is freed (2, 0); the immediate retry succeeds (204) | test, 5 variants | ✅ |
+| 3.6-24 | C9, C10, C11 | (added, review round 9, H1; pushed first, red in run 47391776381) Two typos, then the right password whose write fails *as its savepoint closes*: the audit INSERT on all four re-entry routes, and the password UPDATE on password change (a CHECK constraint stands in for any database failure at that point) | 500; the typos stay recorded and the slot is freed (2, 0); the immediate retry succeeds (204); since review round 10 the error log carries no password hash and no new password (`hide_parameters`) | test, 5 variants | ✅ |
 | 3.6-25 | C9, C10 | (added, review round 9, H1) `transaction()` failing in the block, at the savepoint's flush, and at the outer commit | `UnitOfWork.committing` is False, False, True: only the last may have been applied | test | ✅ |
+| 3.6-26 | C6 | (added, review round 10, M1; pushed first, red in run 47394229176) An Argon2 hash inside a database error's parameters, after a key, or alone | Redaction masks it to `$argon2id$***` everywhere | test (unit), 3 variants | ✅ |
+| 3.6-27 | C6 | (added, review round 10, M1) The app's engine | Built with `hide_parameters=True`: database errors carry no bound values (the test engine matches it since F23) | test (unit) | ✅ |
 | — | C7 | The same flow with the two clicks sent at once: 3.8-18 | | | |
 
 ### Section 3.7: Carried from step 1
@@ -300,6 +302,8 @@ size caps applied. `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_B
 | F19 | CI test (run 47190649628, at ca6d143) | 3.6-15 expected two sessions' counters, found three | Test fault: the test's own login with the old password (proving the rollback) creates a third session; all three showed 0 failures and 0 running, so the fix held | Expect three rows (b6981a2) | Fixed (run 47191040032) |
 | F20 | CI test (run 47391776381, at b04c845): tests pushed before their fix | 3.6-24 failed in all five variants with the leaked slot (2, 1); 3.6-23 failed too | Expected: review round 9 H1. (3.6-23 also had a test fault, see F21) | Fix c6d06eb | Expected red run; fixed (run 47392742222) |
 | F21 | CI test (run 47392306647, at c6d06eb) | 3.6-23: the logged traceback's last line was not the exception line | Test fault: the app's log handler moves `exc_info` to `exc_text`, and SQLAlchemy errors end with a "Background on this error" link line | Match the exception anywhere in `exc_text` and assert the cleanup's error is absent (dc089bc) | Fixed (run 47392742222) |
+| F22 | CI test (run 47394229176, at 6566771): tests pushed before their fix | 3.6-24 `password-user_update` found `$argon2` in the error log; 3.6-26 (3 variants) found the hash unmasked | Expected: review round 10 M1 | Fix 3e6507f | Expected red run; fixed (run RUNID) |
+| F23 | CI test (run 47394689813, at 3e6507f) | 3.6-24 `password-user_update` still found `$argon2` in the log | Two test faults: the test engine (conftest) didn't set `hide_parameters`, unlike the app's; and the assertion refused even the masked `$argon2id$***`, which PostgreSQL's own "Failing row contains (…)" detail produces (that detail carries the hash and is masked by redaction, as intended) | Test engine matches the app's; assert no *unmasked* hash and no `[parameters:`; 3.6-27 pins the app engine setting | Fixed (run RUNID) |
 
 ## Gate
 
@@ -372,7 +376,9 @@ refused, new accepted).
   Verbatim: [reviews/step-3-round-8.md](reviews/step-3-round-8.md). Resolution below.
 - Round 9 (commit d4286a1): **FAIL**, 8.9/10, one High finding. Verbatim:
   [reviews/step-3-round-9.md](reviews/step-3-round-9.md). Resolution below.
-- Round 10: pending.
+- Round 10 (commit c4d3653): **PASS**, 9.0/10, no Critical or High. Verbatim:
+  [reviews/step-3-round-10.md](reviews/step-3-round-10.md). Its findings were fixed without a
+  further round (ADR-0013); resolution below.
 
 **Round 1 resolution**
 
@@ -465,6 +471,18 @@ refused, new accepted).
 | L4 | Latest run and 3.6-18 evidence point at the runs that contain them |
 | L5 | The access token's `exp` and `expires_in` are capped at the session's absolute end (3.5-17 asserts `expires_in == 1` at 12 h − 1 s) |
 | Missing scenarios | All added: 3.8-13 (C7 stale re-entry), 3.8-06 (burst), 3.6-20 (lockout vs remedy), 3.6-19 (body), 3.8-05 (counter), 3.5-17 (`expires_in`) |
+
+**Round 10 resolution**
+
+| # | Resolution |
+| --- | --- |
+| M1 | Pulled forward from step 8: the engine sets `hide_parameters=True`, and redaction masks any `$argon2…` hash. Tests pushed first (F22): 3.6-24 asserts the error log has no unmasked hash, no statement parameters and no new password; 3.6-26 checks the redaction; 3.6-27 the engine setting (F23: PostgreSQL's own error detail also carries the hash, which redaction masks). The step 8 roadmap line now keeps only the `DATABASE__ECHO` refusal |
+| L1 | `reentry_write` frees the slot unless the outer commit was reached, which includes failing to enter the unit of work |
+| L2 | 3.6-23 asserts `user_id` too. Correction to the round 9 L4 row: the fix commit c6d06eb also carried 3.6-25 and the 3.6-23 rewrite; only dc089bc and 75ac263 were separate `test:` commits |
+| L3 | ADR-0012 and 3.8-23 reworded: not freeing a cancelled request's slot is a choice (`CancelledError` isn't caught), and cancellation comes from server shutdown, not a client disconnect |
+| L4 | 3.8-23 waits for the cancelled request with `asyncio.wait(..., timeout)`, outside any suppress |
+| L5 | The run 4 record is filled in (critic result) and says "no findings in its hunt result; one defect recorded outside it, fixed in c6d06eb" |
+| Missing scenarios | Hash in logs: 3.6-24 and 3.6-26. Entry failure: covered by the L1 change (the free also runs when `unit` is unset), not separately tested. A failing outer COMMIT end to end: accepted as pinned by 3.6-25 (flag) and ADR-0012 |
 
 **Round 9 resolution**
 
@@ -618,10 +636,10 @@ deferred: run 4 audits the final code.
 
 **Run 4 (scoped to `git diff 71a53a1 d4286a1 -- app migrations` and run 3's six deferred
 units).** Same skill and profile, source only, output outside the repository. No findings at
-any status; all six deferred units and four new ones (the slot cleanup's failure and
+its hunt result (one defect recorded outside it, fixed in c6d06eb); all six deferred units and four new ones (the slot cleanup's failure and
 recovery, error hiding and logging, the password-hash failure path, the counter helpers)
-covered. It independently found the savepoint-close defect that review round 9 reported
-(H1), recorded outside its hunt result and fixed in c6d06eb. Final coverage critic:
+covered. The defect outside its hunt result is the savepoint-close one review round 9 reported
+(H1). Final coverage critic:
 ran afterwards as a separate agent on the code at c4d3653 (app unchanged since 75ac263).
 Per the `quick` profile and ADR-0013 its accepted work is recorded as deferred, not hunted
 again: the `transaction()` change across all its callers, and the audit row written late on
