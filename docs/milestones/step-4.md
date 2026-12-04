@@ -12,7 +12,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | # | Section | Status | Scenarios (pass / total) | Notes |
 | --- | --- | --- | --- | --- |
 | 4.1 | GCRA core: one Lua script, atomic, O(1) per key | ✅ | 14 / 14 | CI run 47398652947 (after F1, F2); 4.1-12 = that run |
-| 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | 🔄 | 0 / 10 | |
+| 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | ✅ | 10 / 10 | CI run 47399962463 (after F3); 4.2-10 = that run |
 | 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | 🔄 | 0 / 12 | |
 | 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | 🔄 | 0 / 14 | |
 | 4.5 | Load check: ±1 % at 500 req/s (exit criterion) | 🔄 | 0 / 4 | |
@@ -131,4 +131,4 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | --- | --- | --- | --- | --- | --- |
 | F1 | CI (run 47397623855, at 879f5c3) | 4.1-05: 200 concurrent checks raised `RateLimiterUnavailable: MaxConnectionsError`; Type check: an untyped `execute_command` call in 4.1-11 | (1) A real defect: redis-py's default pool raises when every connection is busy, so a burst would look like Redis being down, and auth routes fail closed. (2) Test typing | (1) `create_redis` uses a `BlockingConnectionPool` (wait up to `REDIS__POOL_TIMEOUT_SECONDS`, size `REDIS__MAX_CONNECTIONS`); the test fixture uses `create_redis`. (2) Typed local alias | Fixed (run 47398652947) |
 | F2 | CI (run 47398167907, at 3cc411e) | 7 tests, including unrelated ones that ran next: `ResourceWarning: unclosed Connection` raised as errors | `Redis(connection_pool=pool)` doesn't own the pool, so `aclose()` left its connections open | `Redis.from_pool(pool)`: the client owns and closes the pool | Fixed (run 47398652947) |
-| F3 | CI (run 47399517556, at 8d88292) | 7 tests of 4.2 and the type check: `'IPv4Address' object has no attribute 'ipv4_mapped'` | My code read `ipv4_mapped` on every address; only IPv6 addresses have it | Check it only on IPv6 addresses | Fixed (run RUNID) |
+| F3 | CI (run 47399517556, at 8d88292) | 7 tests of 4.2 and the type check: `'IPv4Address' object has no attribute 'ipv4_mapped'` | My code read `ipv4_mapped` on every address; only IPv6 addresses have it | Check it only on IPv6 addresses | Fixed (run 47399962463) |
