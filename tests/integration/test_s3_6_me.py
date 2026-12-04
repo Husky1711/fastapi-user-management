@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.config import AuthSettings
+from app.core.logging import JsonFormatter
 from app.infra.database import UnitOfWork, transaction
 from app.models import AuditLog, RevokeReason, User, UserSession
 from app.repositories import SessionRepository
@@ -568,12 +569,14 @@ async def test_s3_6_24_a_write_failing_when_its_savepoint_closes_frees_the_slot(
         monkeypatch.undo()
         retry = await http.post(path, json=right, headers=_bearer(laptop))
     assert failed.status_code == 500
-    assert "unhandled exception" in caplog.text
+    # What is written: the app's formatter, where redaction runs (as in 3.5-16).
+    logged = "\n".join(JsonFormatter().format(record) for record in caplog.records)
+    assert "unhandled exception" in logged
     # No unmasked password hash and no new password in the log (round 10). PostgreSQL's own
     # "Failing row contains (…)" detail carries the hash, so redaction must mask it there.
-    assert re.search(r"\$argon2(?:id|i|d)\$(?!\*\*\*)", caplog.text) is None
-    assert "[parameters: (" not in caplog.text
-    assert "Brand-New-Passw0rd-1" not in caplog.text
+    assert re.search(r"\$argon2(?:id|i|d)\$(?!\*\*\*)", logged) is None
+    assert "[parameters: (" not in logged
+    assert "Brand-New-Passw0rd-1" not in logged
     assert after_failure == [(0, 0), (2, 0)]  # the typos kept, the right check's slot freed
     assert retry.status_code == 204
     assert await reauth_counters(db, email) == ([] if route == "logout_all" else [(0, 0)])
