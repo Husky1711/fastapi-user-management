@@ -1,11 +1,14 @@
-"""Step 8: housekeeping, migration-aware readiness, production guards, route docs."""
+"""Steps 8 and 9: housekeeping, migration-aware readiness, production guards, route docs,
+the append-only audit log."""
 
 import io
+import uuid
 from datetime import timedelta
 
 import pytest
 from fastapi.routing import APIRoute
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app import cli
@@ -13,7 +16,7 @@ from app.api.v1 import FEATURE_ROUTERS
 from app.core import clock
 from app.core.config import DatabaseSettings
 from app.infra.database import SchemaBehind, migration_head, ping_database
-from app.models import Invitation, OneTimeToken, UserSession
+from app.models import AuditLog, Invitation, OneTimeToken, Organization, User, UserSession
 from app.services.maintenance import cleanup
 from tests.db import SERVICES, service_database_settings
 from tests.factories import (
@@ -95,3 +98,25 @@ def test_s8_4_01_every_route_declares_its_response_and_documents_its_errors() ->
             assert route.response_model is not None or route.status_code == 204, name
             assert 429 in route.responses or 429 in router.responses, name  # rate limited
             assert route.summary, name
+
+
+async def test_s9_1_01_audit_entries_cant_be_changed_or_deleted(db: AsyncSession) -> None:
+    """Migration 0006: only the foreign keys' SET NULL may touch an entry."""
+    user, org = new_user(), new_org()
+    await add(db, user, org)
+    entry = AuditLog(action="test.entry", actor_user_id=user.id, organization_id=org.id)
+    await add(db, entry)
+    for statement in (
+        update(AuditLog).where(AuditLog.id == entry.id).values(action="test.forged"),
+        update(AuditLog).where(AuditLog.id == entry.id).values(actor_user_id=uuid.uuid4()),
+        delete(AuditLog).where(AuditLog.id == entry.id),
+    ):
+        with pytest.raises(DBAPIError, match="append-only"):
+            async with db.begin_nested():
+                await db.execute(statement)
+    async with db.begin_nested():  # deleting the org and the user blanks their ids
+        await db.execute(delete(Organization).where(Organization.id == org.id))
+        await db.execute(delete(User).where(User.id == user.id))
+    db.expunge_all()
+    kept = (await db.execute(select(AuditLog).where(AuditLog.id == entry.id))).scalar_one()
+    assert (kept.action, kept.actor_user_id, kept.organization_id) == ("test.entry", None, None)

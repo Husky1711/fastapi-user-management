@@ -15,7 +15,7 @@ from app.core.config import PolicySettings, RateLimitSettings
 from app.infra.rate_limit import RateLimiter, RateLimiterUnavailable
 from app.models import User
 from tests.api import api_client, signed_in
-from tests.db import SERVICES, reauth_counters
+from tests.db import LIMITS_ON, SERVICES, reauth_counters
 from tests.helpers import app_of
 
 pytestmark = SERVICES
@@ -263,6 +263,8 @@ async def test_s4_4_16_a_slow_guesser_following_retry_after_never_locks_the_acco
         assert int(owner.headers["Retry-After"]) <= (slowest.period / slowest.rate).total_seconds()
 
 
+@pytest.mark.over_limits
+@pytest.mark.skipif(LIMITS_ON, reason="exceeds the default rate limits on purpose")
 async def test_s4_4_17_failures_spread_beyond_the_window_never_add_up(
     db_connection: AsyncConnection, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

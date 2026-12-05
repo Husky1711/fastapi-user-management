@@ -30,7 +30,7 @@ How we get from the current code (reviewed at commit `209a9bd`, rated 4/10) to t
 | 6 | Account lifecycle & email | ✅ Built (final gate pending) |
 | 7 | Platform admin, audit log & events | ✅ Built (final gate pending; events in v1.1) |
 | 8 | API polish, performance & operations | ✅ Built (final gate pending; metrics and load test in v1.1) |
-| 9 | Security hardening & review | ⬜ Not started |
+| 9 | Security hardening & review | ✅ Built (final gate pending) |
 | 10 | Template release (v1.0.0) | ⬜ Not started |
 
 ## Strategy: rebuild beside, then switch
@@ -272,20 +272,20 @@ tokens never cleaned.
 
 **Goal:** prove the security claims.
 
-- [ ] `docs/SECURITY.md`: threat model, data classification, reporting process
-- [ ] ASVS L2 V2/V3/V4 checklist in `docs/security/asvs.md`, each item linked to code or test
+- [x] `docs/SECURITY.md`: threat model, data classification, reporting process
+- [x] ASVS L2 V2/V3/V4 checklist in `docs/security/asvs.md`, each item linked to code or test
 - [ ] Security headers reviewed; CORS allow-list only
-- [ ] `pip-audit` and `bandit` in CI; Dependabot enabled
+- [x] `pip-audit` and `bandit` in CI; Dependabot enabled
 - [x] Stricter startup checks in staging/production: reject low-variety JWT secrets; require a password in `DATABASE__URL` and `REDIS__URL` (done early, in step 1)
 - [ ] Independent review pass (a fresh reviewer that did not write the code)
-- [ ] Well-known-password check compares percent-decoded, case-insensitive passwords (from step 1 review, R5-04)
-- [ ] Refuse breached passwords (ASVS V2.1.7, from step 3): offline list or k-anonymity range query; new dependency needs owner approval
-- [ ] Pepper password hashes (ASVS V2.4.5, from step 3): HMAC key from settings with a key id stored in the hash, rotation through rehash-on-login, documented loss/recovery; ADR first
+- [x] Well-known-password check compares percent-decoded, case-insensitive passwords (from step 1 review, R5-04)
+- [ ] Refuse breached passwords (ASVS V2.1.7, from step 3): offline list or k-anonymity range query; new dependency needs owner approval — moved to v1.1 (ADR-0014)
+- [ ] Pepper password hashes (ASVS V2.4.5, from step 3): HMAC key from settings with a key id stored in the hash, rotation through rehash-on-login, documented loss/recovery; ADR first — moved to v1.1 (ADR-0014)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
-- [ ] Enforce append-only `audit_logs` in the database (trigger or revoked UPDATE/DELETE) (from step 2 review, R1-17)
-- [ ] Run the whole integration suite once in CI with the default rate limits on, not only the rate-limit tests (from step 4 review round 1, M5)
-- [ ] `docs/SECURITY.md` states the rate-limit residuals: an IPv6 /56 (256 /64 subjects), a dual-stack host (two sources) or a few addresses can still lock an account (the reset in step 6 is the way back in); anyone on the owner's shared NAT or /64 can spend the per-address limits (from step 4 review round 2, M3, and audit run 5)
+- [x] Enforce append-only `audit_logs` in the database (trigger or revoked UPDATE/DELETE) (from step 2 review, R1-17)
+- [x] Run the whole integration suite once in CI with the default rate limits on, not only the rate-limit tests (from step 4 review round 1, M5)
+- [x] `docs/SECURITY.md` states the rate-limit residuals: an IPv6 /56 (256 /64 subjects), a dual-stack host (two sources) or a few addresses can still lock an account (the reset in step 6 is the way back in); anyone on the owner's shared NAT or /64 can spend the per-address limits (from step 4 review round 2, M3, and audit run 5)
 
 **Exit criteria:** every ASVS item in scope is "pass" or has a documented, accepted reason.
 

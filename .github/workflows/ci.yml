@@ -46,6 +46,23 @@ jobs:
       - run: uv sync --locked
       - run: uv run mypy
 
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20  # a hung test fails the run instead of holding it for hours
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Known vulnerabilities in runtime dependencies (pip-audit)
+        run: |
+          uv export --locked --no-dev --format requirements-txt -o requirements.txt
+          uvx pip-audit@2.10.1 -r requirements.txt --disable-pip --require-hashes
+      - name: Code scan, medium severity and above (bandit)
+        run: uvx bandit@1.9.4 -q -ll -r app
+
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -164,6 +181,11 @@ jobs:
       - name: Publish test report to the run summary
         if: always()
         run: uv run python scripts/test_report.py "Unit & integration" reports/junit.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: "Again with the production rate limits on (step 4 review, M5)"
+        env:
+          TEST_DEFAULT_RATE_LIMITS: "1"
+        # Tests marked over_limits exceed the limits on purpose and are skipped here.
+        run: uv run pytest tests/unit tests/integration --no-cov -q
       - name: Upload test report and coverage
         if: always()
         uses: actions/upload-artifact@v4

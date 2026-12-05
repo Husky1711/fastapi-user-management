@@ -103,7 +103,8 @@ async def test_s2_2_02_email_is_unique_ignoring_case(db: AsyncSession) -> None:
         ("UPDATE organizations SET slug = '-acme'", "ck_organizations_slug_format"),
         ("UPDATE organizations SET name = ''", "ck_organizations_name_length"),
         ("UPDATE roles SET key = 'Has-Caps'", "ck_roles_key_format"),
-        ("UPDATE audit_logs SET action = 'no_dot'", "ck_audit_logs_action_format"),
+        # An INSERT: audit entries can't be updated at all (migration 0006).
+        ("INSERT INTO audit_logs (action) VALUES ('no_dot')", "ck_audit_logs_action_format"),
     ],
 )
 async def test_s2_2_03_invalid_enum_and_format_values_are_rejected(

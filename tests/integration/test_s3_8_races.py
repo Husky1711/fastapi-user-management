@@ -28,10 +28,16 @@ from app.models import AuditLog, RevokeReason, User, UserSession, UserStatus
 from app.repositories import SessionRepository
 from app.services import auth
 from tests.api import api_client, signed_in
-from tests.db import SERVICES, committed_user, reauth_counters, service_database_settings
+from tests.db import (
+    OVER_LIMITS,
+    SERVICES,
+    committed_user,
+    reauth_counters,
+    service_database_settings,
+)
 from tests.helpers import check_ok, client_for, make_settings
 
-pytestmark = SERVICES
+pytestmark = [*SERVICES, *OVER_LIMITS]  # parallel bursts by design
 SIGNUP, LOGIN, REFRESH = "/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/refresh"
 LOGOUT_ALL, PASSWORD_ROUTE = "/api/v1/auth/logout-all", "/api/v1/me/password"
 PASSWORD = "Correct-Horse-Battery-9"

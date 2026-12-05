@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -63,6 +63,7 @@ async def committed_user(engine: AsyncEngine, password_hash: str) -> AsyncIterat
         async with AsyncSession(engine) as session, session.begin():
             found = await session.execute(select(User.id).where(User.email == email))
             user_id = found.scalar_one()
+            await session.execute(AUDIT_RETENTION)
             await session.execute(delete(AuditLog).where(AuditLog.actor_user_id == user_id))
             await session.execute(delete(User).where(User.id == user_id))
 
@@ -82,3 +83,16 @@ async def reauth_counters(
     if live_only:
         statement = statement.where(UserSession.revoked_at.is_(None))
     return [(row[0], row[1]) for row in await session.execute(statement)]
+
+
+# Test clean-up may delete audit entries (migration 0006), inside the same transaction.
+AUDIT_RETENTION = text("SET LOCAL app.audit_retention = 'on'")
+
+
+LIMITS_ON = os.getenv("TEST_DEFAULT_RATE_LIMITS") == "1"
+# Tests that exceed the production rate limits on purpose: skipped in the CI run that keeps
+# the default limits on (TEST_DEFAULT_RATE_LIMITS=1); every other test must pass there.
+OVER_LIMITS = [
+    pytest.mark.over_limits,
+    pytest.mark.skipif(LIMITS_ON, reason="exceeds the default rate limits on purpose"),
+]

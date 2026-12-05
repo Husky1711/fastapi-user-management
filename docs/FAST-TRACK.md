@@ -124,6 +124,8 @@ Step 9:
 - Log-writer shutdown hardening
 - The alert for repeated session endings after failed re-entries
 - Breached-password check (ASVS V2.1.7, needs a new dependency) and password pepper (V2.4.5)
+- Multi-factor authentication for platform admins (ASVS V4.3.1)
+- Tests get the app from `api_client` instead of httpx internals (step 4 review round 2, L10)
 - Re-test 3.8-09 against hard delete (v1.0 only soft-deletes)
 
 ## Next

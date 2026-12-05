@@ -14,7 +14,7 @@ from app.core.errors import Conflict
 from app.models import AuditLog, Membership, Organization, Role, User
 from app.services import organizations
 from app.services.auth import CurrentUser
-from tests.db import SERVICES
+from tests.db import AUDIT_RETENTION, SERVICES
 from tests.factories import new_membership, new_org, new_user
 
 pytestmark = SERVICES
@@ -37,6 +37,7 @@ async def two_owners(db_engine: AsyncEngine) -> AsyncIterator[tuple[uuid.UUID, l
         yield org.id, users
     finally:
         async with AsyncSession(db_engine) as session, session.begin():
+            await session.execute(AUDIT_RETENTION)
             await session.execute(delete(AuditLog).where(AuditLog.organization_id == org.id))
             await session.execute(delete(Organization).where(Organization.id == org.id))
             await session.execute(delete(User).where(User.id.in_([user.id for user in users])))

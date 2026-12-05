@@ -12,7 +12,7 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from typing import Any, Literal, Self
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -370,7 +370,7 @@ def _url_password_problems(name: str, url: SecretStr) -> list[str]:
         password = None
     if not password:
         return [f"{name} must include a password"]
-    if password in WELL_KNOWN_PASSWORDS:
+    if unquote(password).casefold() in WELL_KNOWN_PASSWORDS:  # `p%61ssword`, `Postgres`
         return [f"{name} uses a well-known default password"]
     return []
 
