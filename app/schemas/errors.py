@@ -78,7 +78,9 @@ RATE_LIMITED_RESPONSE: dict[int | str, dict[str, Any]] = {
 AUTH_RATE_LIMITED_RESPONSE: dict[int | str, dict[str, Any]] = {
     **RATE_LIMITED_RESPONSE,
     503: _problem(
-        ProblemOut, "The rate limiter is unavailable (`rate_limit.unavailable`); retry shortly"
+        ProblemOut,
+        "The rate limiter is unavailable (`rate_limit.unavailable`), or too many password "
+        "checks are waiting (`auth.busy`, login and signup); retry shortly",
     ),
 }
 # Routes that ask for the current password again (ADR-0012).

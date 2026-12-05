@@ -9,6 +9,7 @@ from starlette.requests import Request
 
 from app.core.config import Environment, PolicySettings, RateLimitSettings, Settings
 from app.core.deps import client_info
+from app.core.rate_limiting import ROUTE_LIMITS, RouteLimits, Subject, unknown_policies
 from app.infra.rate_limit import (
     email_subject,
     ip_email_subject,
@@ -113,3 +114,12 @@ def test_s4_2_07_ipv6_is_limited_per_64_and_mapped_ipv4_per_address() -> None:
 def test_s4_2_09_an_anonymous_caller_is_counted_by_address() -> None:
     assert session_subject(None, "203.0.113.9") == ip_subject("203.0.113.9")
     assert session_subject(None, None) == ip_subject(None) == "ip:unknown"
+
+
+def test_s4_2_11_every_route_policy_name_is_a_setting() -> None:
+    """Review round 2, L5: a typo fails at import, not as a 500 on one route."""
+    assert unknown_policies(ROUTE_LIMITS) == set()
+    typo = RouteLimits(
+        "typo", (("login_per_ipp", Subject.IP),), auth=True, refunded_on_success=("x",)
+    )
+    assert unknown_policies((typo,)) == {"login_per_ipp", "x"}

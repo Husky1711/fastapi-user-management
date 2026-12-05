@@ -137,7 +137,7 @@ async def logout(
     "/logout-all",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(rate_limit(REAUTH_LIMITS, signed_in=True))],
-    responses={**UNAUTHORIZED_RESPONSE, **REAUTH_BUSY_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
+    responses={**UNAUTHORIZED_RESPONSE, **REAUTH_BUSY_RESPONSE, **RATE_LIMITED_RESPONSE},
     summary="End every session of the current user, on every device (needs your password)",
 )
 async def logout_all(

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
+from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
@@ -289,3 +290,54 @@ async def test_s4_4_18_a_thief_spending_re_entry_limits_never_blocks_the_owner(
         rescue = await _reentry(http, route, owner, thief, PASSWORD)
     assert spent[-1].status_code == 429  # the thief's own session is limited
     assert rescue.status_code < 300, rescue.text
+
+
+async def test_s4_4_19_failures_after_a_success_start_a_new_window(
+    db_connection: AsyncConnection, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review round 2, L1: a successful login clears the window, not only the count."""
+    moment = [datetime(2026, 12, 5, 9, 0, tzinfo=UTC)]
+    monkeypatch.setattr(clock, "now", lambda: moment[0])
+    async with api_client(db_connection) as http:
+        email = await _signup(http)
+        assert (await _login(http, email, "Wrong-Guess-1")).status_code == 401
+        assert (await _login(http, email)).status_code == 200
+        user = (await db.execute(select(User).where(User.email == email))).scalar_one()
+        assert (user.failed_login_count, user.failed_login_window_start) == (0, None)
+        moment[0] += timedelta(minutes=10)
+        assert (await _login(http, email, "Wrong-Guess-2")).status_code == 401
+    await db.refresh(user)
+    assert (user.failed_login_count, user.failed_login_window_start) == (1, moment[0])
+
+
+@pytest.mark.parametrize("route", REENTRY_ROUTES)
+async def test_s4_4_20_the_owners_remedies_work_while_redis_is_down(
+    db_connection: AsyncConnection, route: str
+) -> None:
+    """Review round 2, M4: re-entry routes fail open; the per-session budget still bounds
+    guessing without Redis."""
+    async with api_client(db_connection, rate_limit=RateLimitSettings()) as http:
+        email = await _signup(http)
+        owner, thief = (await _login(http, email)).json(), (await _login(http, email)).json()
+        app = app_of(http)
+        unreachable = Redis(host="127.0.0.1", port=1, socket_connect_timeout=1)
+        app.state.rate_limiter = RateLimiter(unreachable)
+        try:
+            rescue = await _reentry(http, route, owner, thief, PASSWORD)
+            login = await _login(http, email)
+        finally:
+            await unreachable.aclose()
+    assert rescue.status_code < 300, rescue.text
+    assert (login.status_code, login.json()["code"]) == (503, "rate_limit.unavailable")
+
+
+async def test_s4_4_21_headers_show_the_tightest_policy_of_both_checks(
+    db_connection: AsyncConnection, db: AsyncSession
+) -> None:
+    """Review round 2, M1: the address check runs first (global: burst 2); the session
+    check (burst 60) must not overwrite its headers with the looser policy."""
+    user = await signed_in(db)
+    async with api_client(db_connection, rate_limit=RateLimitSettings(global_per_ip=TIGHT)) as http:
+        me = await http.get(f"{API}/me", headers=user.headers)
+    assert me.status_code == 200
+    assert (me.headers["RateLimit-Limit"], me.headers["RateLimit-Remaining"]) == ("2", "1")

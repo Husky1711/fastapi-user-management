@@ -15,7 +15,7 @@ code is wrong or this document must be updated in the same pull request.
 | Database | PostgreSQL 16 | Constraints, enums, JSONB, row-level security (ADR-0002) |
 | ORM / migrations | SQLAlchemy 2.0 (async) + Alembic | Standard, typed, async (ADR-0005) |
 | DB driver | `asyncpg` | Fastest mature async Postgres driver |
-| Cache / rate limits | Redis 7 via `redis.asyncio` | Shared state across instances |
+| Cache / rate limits | Redis 7 via `redis.asyncio`: single node or Sentinel, not Cluster (ADR-0008) | Shared state across instances |
 | Password hashing | Argon2id (`argon2-cffi`) | OWASP's first recommendation (ADR-0006) |
 | Tokens | `PyJWT` | Maintained; replaces `python-jose` (ADR-0006) |
 | Validation / settings | Pydantic v2 + `pydantic-settings` | Typed config and schemas |
@@ -310,7 +310,7 @@ Mapping from the legacy roles: `super_admin` → platform admin, organization ad
 
 | Concern | Approach |
 | --- | --- |
-| Rate limiting | GCRA in a single Redis Lua script (atomic, O(1) memory per key, one round trip). Fails **closed** for auth endpoints, **open** elsewhere (configurable). |
+| Rate limiting | GCRA in a Redis Lua script (atomic, O(1) memory per key). Two calls per request: address policies before authentication, then session and email policies (ADR-0008 amendment). Fails **closed** for login, signup and refresh, **open** elsewhere, including the re-entry routes (configurable). |
 | Request size | `BodySizeLimitMiddleware` refuses bodies over `REQUEST__MAX_BODY_BYTES` (default 64 KiB) with 413 `request.too_large`: a declared `Content-Length` without reading, a chunked body once the limit is passed. |
 | Client IP | From `X-Forwarded-For` only when the proxy is trusted (`FORWARDED_ALLOW_IPS`). |
 | Logging | JSON to stdout, one line per request with `request_id`, user id, org id, status, duration. Never log passwords, tokens or full emails at INFO. |

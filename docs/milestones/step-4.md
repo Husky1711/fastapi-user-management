@@ -2,7 +2,7 @@
 
 - PR: branch `step-4/rate-limiting` from `v2` @ 4f78abe (PR opened with the first section)
 - Gate rules: ADR-0013 (at most 3 review rounds; one security audit, which also covers step 3's deferred audit units)
-- Verdict: **IN PROGRESS**
+- Verdict: **PASS** (review round 2; security audit run 5)
 
 Scenario plans below were written **before** the code (process rule). Ids map to test names
 `test_s4_<section>_<nn>_...`.
@@ -12,9 +12,9 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | # | Section | Status | Scenarios (pass / total) | Notes |
 | --- | --- | --- | --- | --- |
 | 4.1 | GCRA core: one Lua script, atomic, O(1) per key | ✅ | 15 / 15 | CI run 47398652947 (after F1, F2); 4.1-12 = that run; 4.1-15 (refund) added for review round 1 |
-| 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | ✅ | 10 / 10 | CI run 47399962463 (after F3); 4.2-10 = that run |
+| 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | ✅ | 11 / 11 | CI run 47399962463 (after F3); 4.2-10 = that run |
 | 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | ✅ | 13 / 13 | CI run 47401657365 (after F4); 4.3-12 = that run |
-| 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | ✅ | 18 / 18 | CI run 47402866141 (Compose 4.4-10 included); 4.4-15..17 added for review round 1, 4.4-18 for audit run 5 |
+| 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | ✅ | 22 / 22 | CI run 47402866141 (Compose 4.4-10 included); 4.4-15..17 for review round 1, 4.4-18 for audit run 5, 4.4-19..21 for review round 2 (ids 01–21 plus 03b) |
 | 4.5 | Load check: ±1 % at 500 req/s (exit criterion) | ✅ | 4 / 4 | CI run 47404589710: errors 0.018 % (one instance) and 0.021 % (four), p99 0.31–0.32 ms per check; 20 s per scenario instead of the planned 60 s |
 
 ## Design decisions (proposed)
@@ -22,7 +22,8 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 - **GCRA** (generic cell rate algorithm): one key per (policy, subject) holds the theoretical
   arrival time (TAT) as an integer of microseconds; the Lua script computes allow/deny,
   remaining and reset, and sets the key's TTL to the time until the bucket is full again.
-  One `EVALSHA` per request for all its policies, all or nothing (`NOSCRIPT` reloads).
+  One `EVALSHA` per call for all its policies, all or nothing (`NOSCRIPT` reloads). Since
+  review round 1 a request makes two calls, address policies first (ADR-0008 amendment).
 - **Time comes from Redis `TIME`** inside the script, one clock for every app instance;
   tests pass the time explicitly instead of sleeping (changed while building 4.1).
 - **Rejected requests don't consume capacity** (ADR-0008): a denied check writes nothing, so a
@@ -85,6 +86,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.2-08 | C5 | User A's limit | Never consumed by user B |
 | 4.2-09 | C4 | Anonymous request to a per-user policy | Falls back to per-IP |
 | 4.2-10 | C12 | Earlier tests still pass | CI green |
+| 4.2-11 | C2 | A route names a policy that isn't a setting | Refused at import, not a 500 on that route (review round 2, L5) |
 
 ### Section 4.3: Dependency, headers, failure modes
 
@@ -127,6 +129,9 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.4-16 | C6 | One address guessing one account for two hours, each guess as soon as `Retry-After` allows | The account is never locked (review round 1, H1) |
 | 4.4-17 | C3, C10 | Failed logins spread beyond the lockout window | Never add up to a lockout (window starts at the first failure; migration 0004) |
 | 4.4-18 | C5, C6 | A stolen session spends its re-entry limit with empty requests | The owner's own session can still end other sessions, log out everywhere and change the password (audit run 5, High) |
+| 4.4-19 | C10 | A failure after a successful login | Starts a new window (review round 2, L1) |
+| 4.4-20 | C9 | Redis down: the owner's four remedies, and a login | Remedies served (fail open); login 503 (fail closed) (review round 2, M4) |
+| 4.4-21 | C1 | `/me` with a tight address policy and a loose session policy | Headers show the tighter policy (review round 2, M1) |
 
 ### Section 4.5: Load
 
@@ -147,9 +152,10 @@ load step (4.5) all green.
 
 ### 2. Tester — PASS
 
-Sections 4.1–4.5 ✅: 56 scenarios (14 + 10 + 13 + 15 + 4), every category C1–C12 covered or
-N/A with a reason in each section. Failures F1–F5 found and fixed; F1 was a real defect (a
-burst exhausted the Redis pool and would have read as "Redis down").
+Sections 4.1–4.5 ✅: 65 scenarios (15 + 11 + 13 + 22 + 4), every category C1–C12 covered or
+N/A with a reason in each section. Failures F1–F5 found and fixed by CI; F1 was a real defect
+(a burst exhausted the Redis pool and would have read as "Redis down"). F6–F10 come from the
+review, the audit and the author's own checks.
 
 ### 3. User — PASS
 
@@ -165,7 +171,7 @@ limiting on.
 | --- | --- | --- |
 | Sliding-window log in a sorted set, members keyed by whole seconds: requests in one second counted once | GCRA, one microsecond timestamp per key (4.1-01..05) | Fixed |
 | The request was added before the check: rejected requests consumed capacity | A denial writes nothing (4.1-06, 4.3-10) | Fixed |
-| One pipeline per window (minute/hour/day) for IP and for user, plus a `PING`: up to 8 round trips | One `EVALSHA` for every policy of a request, no `PING` (4.1-11) | Fixed |
+| One pipeline per window (minute/hour/day) for IP and for user, plus a `PING`: up to 8 round trips | At most two `EVALSHA` per request (three for a successful login, with the refund), no `PING` (4.1-11, ADR-0008 amendment) | Fixed |
 | Memory per key grows with requests (up to the day's count) | One number per key, TTL until the bucket refills (4.1-07) | Fixed |
 | Redis down: the dependency always let requests through; the service had a separate fail-open flag | Auth routes fail closed (503), others open; strict environments refuse fail-open on auth (4.2-03, 4.3-04/05) | Fixed |
 | A bare `except` around the per-user token lookup could swallow errors, including the per-user 429 | The gate raises `RateLimited` straight to the client (4.3-07) | Fixed |
@@ -202,7 +208,25 @@ asked to re-raise anything from round 1 that is still open.
 | M7 | After a few typos an owner can wait up to the lockout time (now up to 10 min) before logging in | Carried forward to step 6: a password-reset email is the owner's way in during a lockout, and step 6 brings it |
 | L1–L8 | Low findings | Their wording was lost with the round 1 text (F8). None blocks the gate (ADR-0013); round 2 re-raises any that are still open, and those are resolved there |
 
-**Round 2:** pending.
+**Round 2 (`milestone-reviewer`, whole step, on fb2b6ef): PASS.** No Critical or High; 4
+Medium, 10 Low. Verbatim: [`reviews/step-4-round-2.md`](reviews/step-4-round-2.md). Fixed
+in the step afterwards, without a third round (ADR-0013: only an open Critical or High
+triggers one):
+
+| Finding | Resolution |
+| --- | --- |
+| R2-M1 Two limiter calls, docs still said one | ADR-0008 amendment records the two calls and their cost; headers keep the tightest policy seen (4.4-21); docstrings, ARCHITECTURE and this report corrected |
+| R2-M2 Carry-forwards not on the roadmap | M7 → ROADMAP step 6, M5 → step 9, both also in FAST-TRACK |
+| R2-M3 Reset doesn't clear the lockout; IPv6 /56 and dual-stack residual | Step 6 item: a confirmed reset clears the lockout fields and the `login_per_email` key, with a test. Step 9 item: SECURITY.md states the residuals |
+| R2-M4 Re-entry routes fail closed | Fail open (`REAUTH_LIMITS.auth=False`); the per-session budget still bounds guessing; OpenAPI no longer lists 503 there (4.4-20) |
+| R2-L1 Window start kept after a success | Cleared on login and on password change (4.4-19) |
+| R2-L4 Repeated check/refund block | `RateLimiter._run`; the Lua `TIME` prelude stays in both scripts, which must each be self-contained |
+| R2-L5 Policy names resolved at request time | Checked at import (`unknown_policies`, 4.2-11) |
+| R2-L6 Docstring overstated | Reworded; the test is carried to step 8 |
+| R2-L8 Cluster unsupported, undocumented | ARCHITECTURE §1 and the ADR-0008 amendment: single node or Sentinel |
+| R2-L9 Report counts and gates stale | Corrected here; roadmap boxes ticked |
+| R2-L3 `auth.busy` undocumented | Documented under 503; `Retry-After` on 503s carried to step 8 |
+| R2-L2, L6 (test), L7, L10 | Carried to ROADMAP step 8 ("Rate-limit loose ends") |
 
 ### 6. Security audit
 
@@ -217,8 +241,18 @@ outside the repository.
 
 Step 3's deferred units (the `transaction()` contract across all callers, the late audit flush
 on the re-entry reservation and wrong-password paths, and the four re-entry units) were
-covered: the invariants hold. Independent verification of both findings and the final
-coverage pass: pending.
+covered: the invariants hold.
+
+**Independent verification (fresh verifier, source only):** both findings confirmed at 4df67dd
+(High and Medium as above); both fixes close the root cause, and neither introduces a new
+Critical or High finding. A thief can't escape the per-session limit by minting sessions: a
+new session needs the password, and refresh keeps the session family. The final coverage
+pass found no missed unit with a Critical or High lead. **Gate check 6: PASS.**
+
+Hardening note, carried forward to step 9: the per-address limits (`reauth_per_ip`,
+`global_per_ip`) can be spent by anyone sharing the owner's IPv4 address or IPv6 /64 (shared
+NAT), which can delay the owner's remedies from that network. This is a property of any
+per-address limit; the owner can change networks.
 
 ## Failure log
 
@@ -233,3 +267,4 @@ coverage pass: pending.
 | F7 | Security audit run 5 | One High, one Medium (gate check 6) | See gate check 6 | a080302, 5115f63 | Fixed |
 | F8 | Author | The verbatim round 1 review was never committed and was lost when the session context was reset | Process: the review should be saved to `docs/milestones/reviews/` as soon as it arrives | Round 2 reviews the whole step; from now on each review is saved before any fix starts | Mitigated |
 | F9 | Author, while writing this report | Commit a080302 said test 4.4-18 covers the owner's rescue, but the test was not in the commit | Author error: the test was described but never written | 4.4-18 written (one case per re-entry route) | Fixed |
+| F10 | Review round 2 | 4 Medium, 10 Low (gate check 5) | See gate check 5 | See gate check 5 | Fixed or carried forward |

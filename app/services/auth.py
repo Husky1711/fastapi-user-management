@@ -201,6 +201,7 @@ def can_log_in(user: User, now: datetime) -> bool:
 
 def _mark_login(user: User, now: datetime, new_hash: str | None) -> None:
     user.failed_login_count = 0
+    user.failed_login_window_start = None
     user.locked_until = None
     user.last_login_at = now
     if new_hash is not None:  # parameters were raised since this hash was made

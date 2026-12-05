@@ -15,6 +15,7 @@ import ipaddress
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from redis.asyncio import Redis
@@ -157,8 +158,7 @@ class RateLimiter:
         self._redis = redis
         self._prefix = prefix
         self._clock = clock
-        self._script: AsyncScript | None = None  # registered on first use
-        self._refund: AsyncScript | None = None
+        self._scripts: dict[str, AsyncScript] = {}  # by source, registered on first use
 
     def key(self, policy: Policy, subject: str) -> str:
         """Fixed-length key: the subject (IP, email, user id) is hashed, never stored."""
@@ -171,33 +171,34 @@ class RateLimiter:
         """Check (and if allowed, count) one request against every policy, atomically."""
         if not checks:
             raise ValueError("at least one policy to check")
-        moment = now if now is not None else (self._clock() if self._clock else None)
-        args: list[int | str] = ["" if moment is None else _to_us(moment)]
-        for policy, _ in checks:
-            args += [policy.interval_us, policy.burst * policy.interval_us]
-        keys = [self.key(policy, subject) for policy, subject in checks]
-        try:
-            if self._script is None:  # EVALSHA, reloaded on NOSCRIPT
-                self._script = self._redis.register_script(_GCRA)
-            raw = await self._script(keys=keys, args=args)
-        except RedisError as error:
-            raise RateLimiterUnavailable(type(error).__name__) from error
+        raw = await self._run(
+            _GCRA, checks, lambda p: [p.interval_us, p.burst * p.interval_us], now
+        )
         return _decide([policy for policy, _ in checks], [int(value) for value in raw])
 
     async def refund(
         self, checks: Sequence[tuple[Policy, str]], *, now: datetime | None = None
     ) -> None:
         """Give back one request per key, once it proved legitimate (never below empty)."""
-        if not checks:
-            return
+        if checks:
+            await self._run(_REFUND, checks, lambda p: [p.interval_us], now)
+
+    async def _run(
+        self,
+        source: str,
+        checks: Sequence[tuple[Policy, str]],
+        per_policy: Callable[[Policy], list[int]],
+        now: datetime | None,
+    ) -> Any:  # the script's reply: a list for the check, 1 for the refund
         moment = now if now is not None else (self._clock() if self._clock else None)
         args: list[int | str] = ["" if moment is None else _to_us(moment)]
-        args += [policy.interval_us for policy, _ in checks]
+        for policy, _ in checks:
+            args += per_policy(policy)
         keys = [self.key(policy, subject) for policy, subject in checks]
         try:
-            if self._refund is None:
-                self._refund = self._redis.register_script(_REFUND)
-            await self._refund(keys=keys, args=args)
+            if source not in self._scripts:  # EVALSHA, reloaded on NOSCRIPT
+                self._scripts[source] = self._redis.register_script(source)
+            return await self._scripts[source](keys=keys, args=args)
         except RedisError as error:
             raise RateLimiterUnavailable(type(error).__name__) from error
 

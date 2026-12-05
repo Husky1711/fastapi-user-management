@@ -1,9 +1,10 @@
 """Rate limits on routes (ADR-0008): which policies a route uses, and the per-request gate.
 
-A route declares its `RouteLimits`. The `rate_limit(...)` dependency checks the address- and
-user-based policies before the handler runs. A route whose policies need the email from the
-body (login) gets the gate back unchecked; its service calls `gate.check(email=...)` before
-any password work, so all policies are still checked in one round trip.
+A route declares its `RouteLimits`. A request is checked in two calls (ADR-0008, amendment):
+the address policies first, before authentication, so a flood of bad tokens is counted; then
+the session and email policies. A route whose policies need the email from the body (login)
+gets the gate back after the first call; its service calls `gate.check(email=...)` before
+any password work. Each call is atomic; the response headers show the tightest policy seen.
 """
 
 import math
@@ -72,10 +73,13 @@ class RateLimitGate:
     ) -> None:
         self._route, self._settings, self._limiter, self._health = route, settings, limiter, health
         self._ip, self._session_id, self._response = ip, session_id, response
+        self._tightest: Decision | None = None
 
     async def check_address(self) -> None:
-        """The address policies, checked before authentication or any work on the body, so
-        a flood of bad tokens or bodies is counted too (step 4 review round 1, M1)."""
+        """The address policies, checked before authentication, so a flood of bad tokens is
+        counted too (step 4 review round 1, M1). A malformed body is refused by FastAPI
+        before any dependency runs, so it is not counted (the global policy still applies to
+        every well-formed request)."""
         await self._count(self._checks(None, address=True))
 
     async def check(self, *, email: str | None = None) -> None:
@@ -97,12 +101,14 @@ class RateLimitGate:
                 raise RateLimitUnavailable from error
             return  # other routes fail open
         self._health.succeeded()
-        headers = _headers(decision)
         if not decision.allowed:
+            headers = _headers(decision)
             raise RateLimited(
                 headers={**headers, "Retry-After": str(_seconds(decision.retry_after))}
             )
-        self._response.headers.update(headers)
+        if self._tightest is None or decision.remaining < self._tightest.remaining:
+            self._tightest = decision  # headers never show a looser policy than one seen
+        self._response.headers.update(_headers(self._tightest))
 
     async def succeeded(self, *, email: str | None = None) -> None:
         """The request succeeded: refund the policies that count failures only. Best effort:
@@ -228,10 +234,31 @@ REFRESH_LIMITS = RouteLimits("refresh", (_GLOBAL, ("refresh_per_ip", Subject.IP)
 # Signing out must keep working when Redis is down: fails open.
 LOGOUT_LIMITS = RouteLimits("logout", (_GLOBAL,), auth=False)
 # Password re-entries (ADR-0012): checked before the budget reservation, so a 429 never takes
-# a budget slot. Fail closed, like login.
+# a budget slot. Fail open: without Redis, guessing is still bounded by the per-session
+# budget (three failures end the session), and these are the owner's remedies (logout-all,
+# revoke, password change), which must keep working during an outage (review round 2, M4).
 REAUTH_LIMITS = RouteLimits(
     "reauth",
     (_GLOBAL, ("reauth_per_session", Subject.SESSION), ("reauth_per_ip", Subject.IP)),
-    auth=True,
+    auth=False,
 )
 ME_LIMITS = RouteLimits("me", (_GLOBAL, ("me_per_session", Subject.SESSION)), auth=False)
+ROUTE_LIMITS = (
+    SIGNUP_LIMITS,
+    LOGIN_LIMITS,
+    REFRESH_LIMITS,
+    LOGOUT_LIMITS,
+    REAUTH_LIMITS,
+    ME_LIMITS,
+)
+
+
+def unknown_policies(routes: tuple[RouteLimits, ...]) -> set[str]:
+    """Policy names that aren't settings: caught at import, not as a 500 on one route."""
+    names = {name for route in routes for name, _ in route.policies}
+    names |= {name for route in routes for name in route.refunded_on_success}
+    return names - set(RateLimitSettings.model_fields)
+
+
+if unknown := unknown_policies(ROUTE_LIMITS):
+    raise RuntimeError(f"rate-limit policies without settings: {sorted(unknown)}")

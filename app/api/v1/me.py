@@ -12,7 +12,6 @@ from app.core.pagination import Page, PaginationParams
 from app.core.rate_limiting import ME_LIMITS, REAUTH_LIMITS, rate_limit
 from app.schemas.auth import ReauthIn, password_of
 from app.schemas.errors import (
-    AUTH_RATE_LIMITED_RESPONSE,
     NOT_FOUND_RESPONSE,
     RATE_LIMITED_RESPONSE,
     REAUTH_BUSY_RESPONSE,
@@ -57,7 +56,7 @@ async def sessions(
 @router.post(
     "/sessions/{session_id}/revoke",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={**NOT_FOUND_RESPONSE, **REAUTH_BUSY_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
+    responses={**NOT_FOUND_RESPONSE, **REAUTH_BUSY_RESPONSE, **RATE_LIMITED_RESPONSE},
     summary="Sign out one device (another device needs your current password)",
     dependencies=[_REAUTH_LIMITED],
 )
@@ -83,7 +82,7 @@ async def end_session(
 @router.post(
     "/sessions/revoke-others",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={**REAUTH_BUSY_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
+    responses={**REAUTH_BUSY_RESPONSE, **RATE_LIMITED_RESPONSE},
     summary="Sign out every other device (needs your current password; this one stays)",
     dependencies=[_REAUTH_LIMITED],
 )
@@ -107,7 +106,7 @@ async def end_other_sessions(
 @router.post(
     "/password",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={**REAUTH_BUSY_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
+    responses={**REAUTH_BUSY_RESPONSE, **RATE_LIMITED_RESPONSE},
     summary="Change your password (other devices are signed out)",
     dependencies=[_REAUTH_LIMITED],
 )

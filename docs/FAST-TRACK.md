@@ -69,6 +69,8 @@ Step 6:
 - Invitations: create, list, revoke, accept (existing user, or sign up through the invite);
   `MAX_ORGS_PER_USER` checked on accept.
 - Email after a password change (ASVS V2.2.3).
+- A confirmed reset clears the lockout fields and the account's `login_per_email` key
+  (step 4 carry-forward, M7/M3); test it.
 - Tests: expiry, reuse, wrong token, enumeration (identical answers), the invite to the
   wrong email.
 
@@ -86,6 +88,8 @@ Step 8 (only what production needs):
 - Readiness not ready until the database is at the migration head.
 - Refuse `DATABASE__ECHO=true` in staging/production.
 - Check that every endpoint has `response_model` and documented errors.
+- Step 4 rate-limit loose ends (ROADMAP step 8, L2/L3/L6/L7/L10): small tests,
+  `Retry-After` on 503s, a warning for unknown client addresses.
 
 Step 9:
 - `docs/SECURITY.md` (threat model, data classification, reporting) and
@@ -93,6 +97,8 @@ Step 9:
 - `pip-audit` and `bandit` in CI; Dependabot config.
 - Append-only `audit_logs`, enforced by a DB trigger in a migration.
 - The well-known-password check percent-decodes and ignores case.
+- CI runs the integration suite once with default rate limits on (step 4, M5);
+  SECURITY.md states the rate-limit residuals (ROADMAP step 9).
 
 **Final gate (once, for steps 5–9 together):**
 1. `milestone-reviewer`, one round, on the diff from the step 4 merge commit to `v2`.

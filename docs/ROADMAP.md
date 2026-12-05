@@ -167,7 +167,7 @@ current session; `settings` NameError; role/org trusted from JWT claims; hard-co
 - [x] Use `SCAN`/key sets, never `KEYS`
 - [x] Tests with real Redis: burst, steady rate, reset, concurrency, Redis down
 - [x] Limits on every password-checking route (`/auth/login`, `/me/password`, `/auth/logout-all`, `/me/sessions/revoke-others`, `/me/sessions/{id}/revoke`) and on `/auth/refresh`. Signed-in re-entries already have a per-session budget (ADR-0012); what's left is the anonymous login lockout used to keep an owner out of logging in: per-IP and per-IP-per-email limits checked before the account counter, so one source can't keep re-locking an account (from step 3 audit and review round 5, M1)
-- [ ] Security audit: include step 3's deferred audit units (the `transaction()` UnitOfWork contract across all callers; the late audit-row flush on the re-entry reservation and wrong-password paths; four re-entry units whose evidence predates 75ac263; see step 3 report, gate check 6)
+- [x] Security audit: include step 3's deferred audit units (the `transaction()` UnitOfWork contract across all callers; the late audit-row flush on the re-entry reservation and wrong-password paths; four re-entry units whose evidence predates 75ac263; see step 3 report, gate check 6)
 - [x] Bound the Argon2 work queue (fast 503 when full) so unauthenticated floods can't starve signed-in users' password checks (from step 3 security audit run 2); keep the longest queued check under `AUTH__REAUTH_PENDING_TIMEOUT_SECONDS`, so a re-entry is never reported after it was declared stale (ADR-0012, step 3 review round 8, L2; test 3.8-22)
 - [x] Per-IP limits on signup and login that make the signup-then-login account probe slow (from step 3 review round 2, M3; closed for good in step 6)
 
@@ -175,7 +175,7 @@ current session; `settings` NameError; role/org trusted from JWT claims; hard-co
 swallowed per-user 429; O(n) memory per key; up to 8 Redis round trips per request; `KEYS`
 blocking Redis; wrong `Retry-After`.
 
-- [ ] Security audit (gate check 6): no confirmed Critical/High findings
+- [x] Security audit (gate check 6): no confirmed Critical/High findings (run 5: one High and one Medium, both fixed; see step 4 report)
 
 **Exit criteria:** a load test shows limits enforced within ±1 % at 500 req/s.
 
@@ -216,6 +216,7 @@ missing CRUD.
 - [ ] Setting `REQUIRE_VERIFIED_EMAIL` to block login until verified
 - [ ] Tests for expiry, reuse, enumeration resistance
 - [ ] Notify the user by email after a password change (ASVS V2.2.3, from step 3)
+- [ ] A confirmed password reset clears the account's lockout (`locked_until`, `failed_login_count`, `failed_login_window_start`) and its `login_per_email` rate-limit key, with a test: the reset is the owner's way in while an attacker keeps the account locked (from step 4 review round 1, M7, and round 2, M3)
 - [ ] Close the signup-then-login account probe: login refused until the email is verified (decide the `REQUIRE_VERIFIED_EMAIL` default), or a sign-up for a taken email sends an "account exists" mail and creates nothing; test 3.4-24 then passes and loses its expected-failure mark (from step 3 review round 2, M3)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
@@ -257,6 +258,7 @@ missing CRUD.
 - [ ] Log writer: shutdown and reconfigure never raise or hang when the queue is full or stdout is stuck (evict for the stop signal, bounded join); `prepare` works on a copy so other handlers keep `exc_info`; stuck-writer test cleans up in `finally` (from step 1 review, R5-01/02/05)
 - [ ] Readiness reports not ready until the database is at the code's migration head (or a documented migration job runs first) (from step 2 review, R1-09)
 - [ ] Refuse `DATABASE__ECHO=true` in staging/production (from step 3 audit hardening notes, runs 1 and 2; `hide_parameters=True` was done in step 3, review round 10)
+- [ ] Rate-limit loose ends (from step 4 review round 2): test a login whose refund hits a Redis outage (L2); `Retry-After` on 503 `rate_limit.unavailable` and `auth.busy` (L3); test that invalid bearer tokens on `/me` spend the address limit (L6); log a warning once when the client address is unknown, since all such callers share one bucket (L7); 4.4-16 asserts the owner's `Retry-After` is at most one refill interval, and tests get the app from `api_client` instead of httpx internals (L10)
 
 **Fixes from review:** blocking calls inside `async` routes; duplicate DB lookups per request;
 120 DB connections per instance; client IP wrong behind a load balancer; no metrics; expired
@@ -282,6 +284,8 @@ tokens never cleaned.
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
 - [ ] Enforce append-only `audit_logs` in the database (trigger or revoked UPDATE/DELETE) (from step 2 review, R1-17)
+- [ ] Run the whole integration suite once in CI with the default rate limits on, not only the rate-limit tests (from step 4 review round 1, M5)
+- [ ] `docs/SECURITY.md` states the rate-limit residuals: an IPv6 /56 (256 /64 subjects), a dual-stack host (two sources) or a few addresses can still lock an account (the reset in step 6 is the way back in); anyone on the owner's shared NAT or /64 can spend the per-address limits (from step 4 review round 2, M3, and audit run 5)
 
 **Exit criteria:** every ASVS item in scope is "pass" or has a documented, accepted reason.
 
