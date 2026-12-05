@@ -4,8 +4,9 @@ from uuid import UUID
 
 from sqlalchemy import case, exists, select, update
 
+from app.core.pagination import PaginationParams
 from app.models import User, UserSession, UserStatus
-from app.repositories.base import Repository
+from app.repositories.base import Repository, Slice
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +18,15 @@ class FailedLogins:
 class UserRepository(Repository):
     # Users are global, not tenant data.
     unscoped = frozenset(
-        {"add", "get", "get_by_email", "get_authenticated", "get_for_update", "record_failed_login"}
+        {
+            "add",
+            "get",
+            "get_by_email",
+            "get_authenticated",
+            "get_for_update",
+            "record_failed_login",
+            "search",
+        }
     )
 
     def add(self, user: User) -> None:
@@ -28,6 +37,20 @@ class UserRepository(Repository):
         if not include_deleted:
             statement = statement.where(User.deleted_at.is_(None))
         return (await self.session.execute(statement)).scalar_one_or_none()
+
+    async def search(
+        self, *, email_prefix: str | None, status: UserStatus | None, page: PaginationParams
+    ) -> Slice[User]:
+        """Platform admin list, oldest first. The prefix search is a range on the email's
+        unique index (citext compares case-insensitively)."""
+        statement = select(User).order_by(User.created_at, User.id)
+        if email_prefix:
+            statement = statement.where(
+                User.email >= email_prefix, User.email < email_prefix + "\U0010ffff"
+            )
+        if status is not None:
+            statement = statement.where(User.status == status)
+        return await self._page(statement, page)
 
     async def get_by_email(self, email: str) -> User | None:
         """Case-insensitive (the column is citext). Deleted users are never matched."""

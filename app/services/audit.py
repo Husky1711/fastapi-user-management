@@ -8,9 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.client import ClientInfo
 from app.core.logging import request_id_var
+from app.core.pagination import PaginationParams
 from app.core.redaction import redact_fields
 from app.models import AuditLog
-from app.repositories import AuditRepository
+from app.repositories import AuditFilters, AuditRepository, Slice
 
 
 def record(
@@ -40,3 +41,11 @@ def record(
     )
     AuditRepository(session).add(entry)
     return entry
+
+
+async def list_for_org(
+    session: AsyncSession, organization_id: UUID, filters: AuditFilters, page: PaginationParams
+) -> Slice[AuditLog]:
+    return await AuditRepository(session).list_for_org(
+        organization_id=organization_id, filters=filters, page=page
+    )

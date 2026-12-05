@@ -1,6 +1,6 @@
 """Queries, one repository per aggregate. Org-scoped methods take `organization_id` by keyword."""
 
-from app.repositories.audit import AuditRepository
+from app.repositories.audit import AuditFilters, AuditRepository
 from app.repositories.base import Repository, Slice
 from app.repositories.invitations import InvitationRepository
 from app.repositories.memberships import MembershipRepository
@@ -11,6 +11,7 @@ from app.repositories.tokens import OneTimeTokenRepository
 from app.repositories.users import UserRepository
 
 __all__ = [
+    "AuditFilters",
     "AuditRepository",
     "InvitationRepository",
     "MembershipRepository",

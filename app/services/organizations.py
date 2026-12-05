@@ -20,7 +20,7 @@ from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.pagination import PaginationParams
 from app.core.permissions import SYSTEM_ROLES
 from app.infra.database import is_foreign_key_violation, is_unique_violation, transaction
-from app.models import Membership, Organization, Role
+from app.models import Membership, Organization, OrganizationStatus, Role
 from app.repositories import (
     MembershipRepository,
     OrganizationRepository,
@@ -65,6 +65,8 @@ async def org_context(
     organization = await OrganizationRepository(session).get(organization_id)
     if membership is None or organization is None:
         raise NotFound(code="org.not_found")
+    if organization.status is OrganizationStatus.SUSPENDED:  # by a platform admin
+        raise Forbidden(code="org.suspended")
     permissions = await RoleRepository(session).permission_keys(
         organization_id=organization_id, role_id=membership.role_id
     )

@@ -168,8 +168,7 @@ async def accept_with_new_account(
             )
             UserRepository(session).add(user)
             await session.flush()
-            audit.record(session, action="auth.signed_up", client=client, actor_user_id=user.id)
-            await _join(session, invitation, user, client, now)
+            await _join(session, invitation, user, client, now)  # its one audit entry
     except IntegrityError as error:
         if is_unique_violation(error, _EMAIL_TAKEN):
             raise Conflict(code="invitation.account_exists") from error

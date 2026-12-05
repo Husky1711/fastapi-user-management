@@ -14,7 +14,7 @@ from app.core.client import USER_AGENT_MAX_LENGTH, ClientInfo
 from app.core.config import Settings
 from app.core.errors import NO_STORE_HEADERS, Unauthorized
 from app.infra.email import Email, EmailSender
-from app.services import organizations
+from app.services import admin, organizations
 from app.services.auth import CurrentUser, authenticate
 from app.services.organizations import OrgContext
 
@@ -129,3 +129,11 @@ class Mailer:
 
 
 Mail = Annotated[Mailer, Depends(Mailer)]
+
+
+def platform_admin(current: Authenticated) -> CurrentUser:
+    """Platform admins only; to anyone else `/admin` routes answer 404."""
+    return admin.require_platform_admin(current)
+
+
+PlatformAdmin = Annotated[CurrentUser, Depends(platform_admin)]

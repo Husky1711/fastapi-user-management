@@ -20,6 +20,8 @@ class AuditLog(Base):
         CheckConstraint("action ~ '^[a-z_]+(\\.[a-z_]+)+$'", name="action_format"),
         Index("ix_audit_logs_organization_id_created_at", "organization_id", "created_at"),
         Index("ix_audit_logs_actor_user_id_created_at", "actor_user_id", "created_at"),
+        Index("ix_audit_logs_created_at", "created_at"),
+        Index("ix_audit_logs_action_created_at", "action", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)

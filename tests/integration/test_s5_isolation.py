@@ -32,6 +32,7 @@ ORG_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/invitations", None),
     ("POST", "/invitations", {"email": "spy@example.com", "role_id": str(ANY)}),
     ("POST", f"/invitations/{ANY}/revoke", None),
+    ("GET", "/audit", None),
 ]
 
 

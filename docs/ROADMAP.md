@@ -28,7 +28,7 @@ How we get from the current code (reviewed at commit `209a9bd`, rated 4/10) to t
 | 4 | Rate limiting | ✅ Done (review round 2: 8.4/10, areas at 8 fixed or carried) |
 | 5 | Organizations, memberships & permissions | ✅ Built (final gate pending) |
 | 6 | Account lifecycle & email | ✅ Built (final gate pending) |
-| 7 | Platform admin, audit log & events | ⬜ Not started |
+| 7 | Platform admin, audit log & events | ✅ Built (final gate pending; events in v1.1) |
 | 8 | API polish, performance & operations | ⬜ Not started |
 | 9 | Security hardening & review | ⬜ Not started |
 | 10 | Template release (v1.0.0) | ⬜ Not started |
@@ -229,15 +229,15 @@ missing CRUD.
 
 **Goal:** operators can manage everything, and every sensitive action is recorded.
 
-- [ ] Event dispatcher (`app/events`) with typed events; subscribers registered at startup
-- [ ] Audit-log subscriber for auth, membership, role, invitation and admin events
-- [ ] `GET /orgs/{id}/audit` (`audit:read`) and `GET /admin/audit` — filtered, paginated
-- [ ] `/admin/users` and `/admin/organizations`: list, search, disable, enable, delete (soft)
-- [ ] Every admin action audited with actor, target, IP
-- [ ] Re-test a user hard-deleted between a login's read and its lock (3.8-09) once admin deletion exists (from step 3 review round 2, M3)
-- [ ] Audit or count failed logins for unknown emails, with the email masked, so credential stuffing is visible (from step 3 review round 2, L12)
-- [ ] Alert (audit summary or event) when one account repeatedly has sessions ended after failed password re-entries (`auth.session_ended_after_reauth_failures`): a sign of stolen tokens (from step 3 review round 6, L6)
-- [ ] Audit entry for `create-admin` (platform admin created from the CLI) (from step 3 security audit run 2)
+- [ ] Event dispatcher (`app/events`) with typed events; subscribers registered at startup — moved to v1.1 (ADR-0014)
+- [ ] Audit-log subscriber for auth, membership, role, invitation and admin events — moved to v1.1 (ADR-0014)
+- [x] `GET /orgs/{id}/audit` (`audit:read`) and `GET /admin/audit` — filtered, paginated
+- [x] `/admin/users` and `/admin/organizations`: list, search, disable, enable, delete (soft)
+- [x] Every admin action audited with actor, target, IP
+- [ ] Re-test a user hard-deleted between a login's read and its lock (3.8-09) once admin deletion exists (from step 3 review round 2, M3) — moved to v1.1 (ADR-0014)
+- [x] Audit or count failed logins for unknown emails, with the email masked, so credential stuffing is visible (from step 3 review round 2, L12)
+- [ ] Alert (audit summary or event) when one account repeatedly has sessions ended after failed password re-entries (`auth.session_ended_after_reauth_failures`): a sign of stolen tokens (from step 3 review round 6, L6) — moved to v1.1 (ADR-0014)
+- [x] Audit entry for `create-admin` (platform admin created from the CLI) (from step 3 security audit run 2)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
 

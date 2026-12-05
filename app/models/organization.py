@@ -37,6 +37,7 @@ class Organization(UUIDPrimaryKey, Timestamps, Base):
             f"slug ~ '{SLUG_PATTERN}' AND char_length(slug) <= {SLUG_MAX_LENGTH}",
             name="slug_format",
         ),
+        Index("ix_organizations_created_at", "created_at"),
     )
 
     name: Mapped[str] = mapped_column(Text)

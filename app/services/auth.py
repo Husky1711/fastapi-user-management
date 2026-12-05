@@ -16,6 +16,7 @@ from app.core.config import AuthSettings, JwtSettings, SessionStrategy, Settings
 from app.core.emails import InvalidEmail, normalize_email
 from app.core.errors import Conflict, Unauthorized, Unprocessable
 from app.core.logging import get_logger
+from app.core.redaction import mask_email
 from app.core.security import (
     InvalidToken,
     check_password_rules,
@@ -174,6 +175,7 @@ async def login(
     await end_read(session)  # no pool connection is held while Argon2 runs
     if user is None:
         await verify_dummy_password(password)
+        await _record_unknown_email(session, email, client)
         raise InvalidCredentials
     if not await verify_password(user.password_hash, password, anonymous=True):
         await count_failed_login(session, settings.auth, user.id, client, now, LOGIN_FAILED)
@@ -217,6 +219,18 @@ async def _complete_login(
         tokens = _start_session(session, settings, user.id, client, now)
         audit.record(session, action="auth.logged_in", client=client, actor_user_id=user.id)
     return tokens
+
+
+async def _record_unknown_email(session: AsyncSession, email: str, client: ClientInfo) -> None:
+    """Failed logins for addresses with no account, masked, so credential stuffing shows in
+    the audit log (step 3 review round 2, L12). A write, like a known account's failure."""
+    async with transaction(session):
+        audit.record(
+            session,
+            action="auth.login_failed_unknown_email",
+            client=client,
+            details={"email": mask_email(email)},
+        )
 
 
 async def user_by_email(session: AsyncSession, email: str) -> User | None:

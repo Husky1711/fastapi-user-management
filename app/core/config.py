@@ -242,6 +242,7 @@ class RateLimitSettings(_Section):
     email_send_per_email: PolicySettings = _policy(3, 60 * _MINUTE, 3)
     # Invitations sent, per session (each one sends an email).
     invite_per_session: PolicySettings = _policy(30, 60 * _MINUTE, 10)
+    admin_per_session: PolicySettings = _policy(120, _MINUTE, 60)
     org_per_session: PolicySettings = _policy(120, _MINUTE, 60)
     # Creating an organization (also bounded in total by ORG__MAX_ORGS_PER_USER).
     org_create_per_session: PolicySettings = _policy(10, 60 * _MINUTE, 5)

@@ -285,6 +285,7 @@ INVITE_LIMITS = RouteLimits(
     (_GLOBAL, ("org_per_session", Subject.SESSION), ("invite_per_session", Subject.SESSION)),
     auth=False,
 )
+ADMIN_LIMITS = RouteLimits("admin", (_GLOBAL, ("admin_per_session", Subject.SESSION)), auth=False)
 ROUTE_LIMITS = (
     SIGNUP_LIMITS,
     LOGIN_LIMITS,
@@ -297,6 +298,7 @@ ROUTE_LIMITS = (
     TOKEN_LIMITS,
     EMAIL_SEND_LIMITS,
     INVITE_LIMITS,
+    ADMIN_LIMITS,
 )
 
 
