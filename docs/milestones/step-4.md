@@ -11,10 +11,10 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 
 | # | Section | Status | Scenarios (pass / total) | Notes |
 | --- | --- | --- | --- | --- |
-| 4.1 | GCRA core: one Lua script, atomic, O(1) per key | ✅ | 15 / 15 | CI run 47398652947 (after F1, F2); 4.1-12 = that run |
+| 4.1 | GCRA core: one Lua script, atomic, O(1) per key | ✅ | 15 / 15 | CI run 47398652947 (after F1, F2); 4.1-12 = that run; 4.1-15 (refund) added for review round 1 |
 | 4.2 | Policies and settings: per IP, per IP per route, per user per route, per email | ✅ | 10 / 10 | CI run 47399962463 (after F3); 4.2-10 = that run |
 | 4.3 | `rate_limit(name)` dependency, headers, 429, fail closed/open | ✅ | 13 / 13 | CI run 47401657365 (after F4); 4.3-12 = that run |
-| 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | ✅ | 15 / 15 | CI run 47402866141 (Compose 4.4-10 included); 4.4-11 and 4.4-14 = that run |
+| 4.4 | Wire policies to routes (auth + `/me`), carried items from step 3 | ✅ | 18 / 18 | CI run 47402866141 (Compose 4.4-10 included); 4.4-15..17 added for review round 1, 4.4-18 for audit run 5 |
 | 4.5 | Load check: ±1 % at 500 req/s (exit criterion) | ✅ | 4 / 4 | CI run 47404589710: errors 0.018 % (one instance) and 0.021 % (four), p99 0.31–0.32 ms per check; 20 s per scenario instead of the planned 60 s |
 
 ## Design decisions (proposed)
@@ -68,6 +68,7 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.1-11 | C1 | One round trip per check | Command counter = 1 |
 | 4.1-13 | C10 | Two policies in one check, one of them exhausted | Denied; neither key changes (all or nothing); the decision reports the tighter policy |
 | 4.1-14 | C2 | A policy with zero rate, burst or period | Refused when built (`ValueError`) |
+| 4.1-15 | C10 | Refund after a successful login | Gives one cell back, never below an empty bucket (review round 1, M3/M6) |
 | 4.1-12 | C12 | Earlier tests still pass | CI green |
 
 ### Section 4.2: Policies and settings
@@ -122,6 +123,10 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 | 4.4-12 | C2 | Settings for the queue bound and per-route policies out of range | Refused at startup |
 | 4.4-13 | C5 | User A's re-entry limit | Never consumed by user B |
 | 4.4-14 | C12 | Earlier tests still pass | CI green |
+| 4.4-15 | C1, C6 | Signup, logout, `/me` profile and sessions over their limit | 429 by behaviour, not only in OpenAPI (review round 1, H3) |
+| 4.4-16 | C6 | One address guessing one account for two hours, each guess as soon as `Retry-After` allows | The account is never locked (review round 1, H1) |
+| 4.4-17 | C3, C10 | Failed logins spread beyond the lockout window | Never add up to a lockout (window starts at the first failure; migration 0004) |
+| 4.4-18 | C5, C6 | A stolen session spends its re-entry limit with empty requests | The owner's own session can still end other sessions, log out everywhere and change the password (audit run 5, High) |
 
 ### Section 4.5: Load
 
@@ -173,9 +178,47 @@ limiting on.
 | Minute/hour/day windows per endpoint | Rate + burst per policy (ADR-0008); a day-long ceiling is expressible with a 1-day period | Changed by design |
 | `KEYS` | Never used; tests use `SCAN` | Fixed |
 
-### 5. Independent review — pending
+### 5. Independent review
 
-### 6. Security audit — pending
+**Round 1 (`milestone-reviewer`, on 4df67dd): FAIL.** 3 High, 7 Medium, 8 Low.
+
+The verbatim text of round 1 was not saved to this repository before the author's session
+context was reset, and it could not be recovered (failure F8). The verdict and finding ids
+below are taken from the author's notes; the finding wording is a summary, not the reviewer's.
+To make up for the lost record, round 2 reviews the **whole step**, not only the diff, and is
+asked to re-raise anything from round 1 that is still open.
+
+| Finding | Summary | Resolution |
+| --- | --- | --- |
+| H1 | One address could still lock an account: refill outpaced a lockout counter that never decayed | Fixed in 5115f63: failures count within a window from the first one (migration 0004); startup refuses limits where one address reaches the threshold within a window, refills included; login per address and email is 3 per 30 min (4.4-16, 4.4-17) |
+| H2 | `core/rate_limiting.py` not described in ARCHITECTURE | Fixed in 5115f63 (ARCHITECTURE: FastAPI glue for the limiter) |
+| H3 | Re-entry limits tested on one route only; signup, logout and `/me` limits only checked in OpenAPI | Fixed in 5115f63 (4.4-04 on all four routes, 4.4-15) |
+| M1 | Address limits ran after authentication | Fixed in 5115f63 (address policies run first) |
+| M2 | No hourly login ceiling per address | Fixed in 5115f63 (`login_per_ip_hour`, 100/h; per-minute limit 10) |
+| M3 | Successful logins kept spending the per-email count | Fixed in 5115f63 (refunded on success, 4.1-15, 4.4-03b) |
+| M4 | The anonymous Argon2 queue could outlast a re-entry slot | Fixed in 5115f63 (startup check: queue / workers < pending timeout) |
+| M5 | Rate limiting is off by default in the integration tests | Carried forward to step 9: run the whole integration suite once with the default limits on. Today the defaults are exercised by 4.4-09 (whole user journey) and by the Compose job |
+| M6 | Refund paths untested | Fixed in 5115f63 (4.1-15, 4.4-03b) |
+| M7 | After a few typos an owner can wait up to the lockout time (now up to 10 min) before logging in | Carried forward to step 6: a password-reset email is the owner's way in during a lockout, and step 6 brings it |
+| L1–L8 | Low findings | Their wording was lost with the round 1 text (F8). None blocks the gate (ADR-0013); round 2 re-raises any that are still open, and those are resolved there |
+
+**Round 2:** pending.
+
+### 6. Security audit
+
+Run 5 (vendored `security-audit` skill, profile `quick`, scoped to the step 4 diff
+4f78abe..4df67dd and the code it calls, plus step 3's six deferred audit units). Output kept
+outside the repository.
+
+| Finding | Severity | Fix | Test |
+| --- | --- | --- | --- |
+| A stolen session could send empty re-entry requests, refused before any password check, until a per-user bucket was empty; the owner's logout-all, revoke and password change then got 429 for hours | High | a080302: re-entry and `/me` limits are keyed by the signed-in session (`reauth_per_session`, `me_per_session`) | 4.4-18 |
+| One address could keep an account locked about 60 % of the time, because refill outpaced a lockout counter that never decayed | Medium (same root cause as review H1) | 5115f63 (see H1) | 4.4-16, 4.4-17 |
+
+Step 3's deferred units (the `transaction()` contract across all callers, the late audit flush
+on the re-entry reservation and wrong-password paths, and the four re-entry units) were
+covered: the invariants hold. Independent verification of both findings and the final
+coverage pass: pending.
 
 ## Failure log
 
@@ -186,3 +229,7 @@ limiting on.
 | F3 | CI (run 47399517556, at 8d88292) | 7 tests of 4.2 and the type check: `'IPv4Address' object has no attribute 'ipv4_mapped'` | My code read `ipv4_mapped` on every address; only IPv6 addresses have it | Check it only on IPv6 addresses | Fixed (run 47399962463) |
 | F4 | CI (run 47401103973, at d12ebd1) | 4.2-02 (6 variants): no `ValidationError`; 4.1-adjacent health tests 1.5-09/10: `_FakeRedis` has no `register_script` | (1) Test fault from 4.3: test settings now pass `rate_limit` explicitly, which overrides environment variables, so 4.2-02 no longer read them. (2) `RateLimiter` registered its script when built, so any app start needed a real Redis client | (1) 4.2-02 builds `Settings` from the environment, as at startup. (2) The script is registered on first use | Fixed (run 47401657365) |
 | F5 | CI (run 47403887619, at f89bf71) | Type check: unused `type: ignore` in the load test | Test fault: redis-py's async `time()` is typed after all | Removed | Fixed (run 47404589710) |
+| F6 | Review round 1 | 3 High, 7 Medium, 8 Low (gate check 5) | See gate check 5 | See gate check 5 | Fixed or carried forward |
+| F7 | Security audit run 5 | One High, one Medium (gate check 6) | See gate check 6 | a080302, 5115f63 | Fixed |
+| F8 | Author | The verbatim round 1 review was never committed and was lost when the session context was reset | Process: the review should be saved to `docs/milestones/reviews/` as soon as it arrives | Round 2 reviews the whole step; from now on each review is saved before any fix starts | Mitigated |
+| F9 | Author, while writing this report | Commit a080302 said test 4.4-18 covers the owner's rescue, but the test was not in the commit | Author error: the test was described but never written | 4.4-18 written (one case per re-entry route) | Fixed |

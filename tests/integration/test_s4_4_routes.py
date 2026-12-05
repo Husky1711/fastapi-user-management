@@ -271,3 +271,21 @@ async def test_s4_4_17_failures_spread_beyond_the_window_never_add_up(
             moment[0] += timedelta(minutes=16)  # just past the 15-minute window
     user = (await db.execute(select(User).where(User.email == email))).scalar_one()
     assert (user.failed_login_count, user.locked_until) == (1, None)
+
+
+@pytest.mark.parametrize("route", REENTRY_ROUTES)
+async def test_s4_4_18_a_thief_spending_re_entry_limits_never_blocks_the_owner(
+    db_connection: AsyncConnection, route: str
+) -> None:
+    """Security audit run 5 (High): a stolen session's empty re-entries (refused before any
+    password check) used to drain one per-user bucket and lock the owner out of every
+    remedy. The limit is per session now: the owner's own session still gets through."""
+    limits = RateLimitSettings(reauth_per_session=TIGHT)
+    async with api_client(db_connection, rate_limit=limits) as http:
+        email = await _signup(http)
+        owner, thief = (await _login(http, email)).json(), (await _login(http, email)).json()
+        path = f"{API}/me/sessions/revoke-others"
+        spent = [await http.post(path, json={}, headers=_bearer(thief)) for _ in range(3)]
+        rescue = await _reentry(http, route, owner, thief, PASSWORD)
+    assert spent[-1].status_code == 429  # the thief's own session is limited
+    assert rescue.status_code < 300, rescue.text
