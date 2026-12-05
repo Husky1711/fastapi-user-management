@@ -211,7 +211,9 @@ jobs:
         run: |
           cp .env.example .env
           docker compose up --build --detach --wait --wait-timeout 120
-          $WAIT http://localhost:8000/health/ready 200 30
+          $WAIT http://localhost:8000/health/live 200 30
+          # Not ready until the operator migrates (step 8: readiness checks the migration head).
+          $WAIT http://localhost:8000/health/ready 503 30
       - name: "2.3-05 Operator applies migrations on the stack; schema and seed data exist"
         run: |
           docker compose exec -T app alembic upgrade head
