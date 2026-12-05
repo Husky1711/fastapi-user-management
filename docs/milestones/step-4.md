@@ -146,9 +146,9 @@ Scenario plans below were written **before** the code (process rule). Ids map to
 
 ### 1. Automated — PASS
 
-CI run 47404589710 (eec17eb): lint, `mypy --strict`, 651 passed / 7 skipped / 1 strict xfail
-(3.4-24, step 6), coverage 99 %, the Compose job (including 4.4-10 on the real server) and the
-load step (4.5) all green.
+CI run 47484847257 (cb4d1a3, the code that is merged): lint, `mypy --strict`, 674 passed /
+7 skipped / 1 strict xfail (3.4-24, step 6), coverage 99 %, the Compose job (including 4.4-10
+on the real server) and the load step (4.5) all green.
 
 ### 2. Tester — PASS
 
