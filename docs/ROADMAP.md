@@ -27,7 +27,7 @@ How we get from the current code (reviewed at commit `209a9bd`, rated 4/10) to t
 | 3 | Authentication core | ✅ Done (review round 10: 9.0/10) |
 | 4 | Rate limiting | ✅ Done (review round 2: 8.4/10, areas at 8 fixed or carried) |
 | 5 | Organizations, memberships & permissions | ✅ Built (final gate pending) |
-| 6 | Account lifecycle & email | ⬜ Not started |
+| 6 | Account lifecycle & email | ✅ Built (final gate pending) |
 | 7 | Platform admin, audit log & events | ⬜ Not started |
 | 8 | API polish, performance & operations | ⬜ Not started |
 | 9 | Security hardening & review | ⬜ Not started |
@@ -208,16 +208,16 @@ missing CRUD.
 
 **Goal:** the account flows every product needs.
 
-- [ ] `EmailSender` protocol; `console` and `smtp` backends; simple templates
-- [ ] One-time tokens (hashed, single use, short expiry) for email verification and password reset
-- [ ] `POST /auth/verify-email`, `POST /auth/verify-email/resend`
-- [ ] `POST /auth/password-reset/request` (same response whether or not the email exists), `POST /auth/password-reset/confirm` (revokes all sessions)
-- [ ] Invitations: create, list, revoke, accept (existing user or sign up through invite)
-- [ ] Setting `REQUIRE_VERIFIED_EMAIL` to block login until verified
-- [ ] Tests for expiry, reuse, enumeration resistance
-- [ ] Notify the user by email after a password change (ASVS V2.2.3, from step 3)
-- [ ] A confirmed password reset clears the account's lockout (`locked_until`, `failed_login_count`, `failed_login_window_start`) and its `login_per_email` rate-limit key, with a test: the reset is the owner's way in while an attacker keeps the account locked (from step 4 review round 1, M7, and round 2, M3)
-- [ ] Close the signup-then-login account probe: login refused until the email is verified (decide the `REQUIRE_VERIFIED_EMAIL` default), or a sign-up for a taken email sends an "account exists" mail and creates nothing; test 3.4-24 then passes and loses its expected-failure mark (from step 3 review round 2, M3)
+- [x] `EmailSender` protocol; `console` and `smtp` backends; simple templates
+- [x] One-time tokens (hashed, single use, short expiry) for email verification and password reset
+- [x] `POST /auth/verify-email`, `POST /auth/verify-email/resend`
+- [x] `POST /auth/password-reset/request` (same response whether or not the email exists), `POST /auth/password-reset/confirm` (revokes all sessions)
+- [x] Invitations: create, list, revoke, accept (existing user or sign up through invite)
+- [x] Setting `REQUIRE_VERIFIED_EMAIL` to block login until verified
+- [x] Tests for expiry, reuse, enumeration resistance
+- [x] Notify the user by email after a password change (ASVS V2.2.3, from step 3)
+- [x] A confirmed password reset clears the account's lockout (`locked_until`, `failed_login_count`, `failed_login_window_start`) and its `login_per_email` rate-limit key, with a test: the reset is the owner's way in while an attacker keeps the account locked (from step 4 review round 1, M7, and round 2, M3)
+- [x] Close the signup-then-login account probe: login refused until the email is verified (decide the `REQUIRE_VERIFIED_EMAIL` default), or a sign-up for a taken email sends an "account exists" mail and creates nothing; test 3.4-24 then passes and loses its expected-failure mark (from step 3 review round 2, M3)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
 

@@ -2,15 +2,19 @@
 
 from app.repositories.audit import AuditRepository
 from app.repositories.base import Repository, Slice
+from app.repositories.invitations import InvitationRepository
 from app.repositories.memberships import MembershipRepository
 from app.repositories.organizations import OrganizationRepository
 from app.repositories.roles import RoleRepository
 from app.repositories.sessions import SessionRepository
+from app.repositories.tokens import OneTimeTokenRepository
 from app.repositories.users import UserRepository
 
 __all__ = [
     "AuditRepository",
+    "InvitationRepository",
     "MembershipRepository",
+    "OneTimeTokenRepository",
     "OrganizationRepository",
     "Repository",
     "RoleRepository",

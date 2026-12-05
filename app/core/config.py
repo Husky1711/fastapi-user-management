@@ -98,6 +98,11 @@ MAX_SESSION_AGE = timedelta(days=365)
 
 class AuthSettings(_Section):
     signup_enabled: bool = True
+    # Login is refused (as a wrong password) until the email is verified. This also closes
+    # the signup-then-login probe for whether an email is registered (step 3 review, M3).
+    require_verified_email: bool = True
+    verify_email_ttl: timedelta = timedelta(hours=24)
+    password_reset_ttl: timedelta = timedelta(minutes=30)
     # Session limits, ISO 8601 durations (PT30M) or seconds. The defaults are ASVS level 2
     # (V3.3.2): 30 minutes idle (each refresh issues a token that lives this long) and
     # 12 hours from the first login, whatever the use. Longer is a product decision (ADR-0011).
@@ -130,6 +135,24 @@ class AuthSettings(_Section):
                 "AUTH__SESSION_MAX_AGE must be at least AUTH__REFRESH_TTL and at most 365 days"
             )
         return self
+
+
+class EmailBackend(StrEnum):
+    CONSOLE = "console"  # development and tests: kept in memory and logged, never sent
+    SMTP = "smtp"
+
+
+class EmailSettings(_Section):
+    backend: EmailBackend = EmailBackend.CONSOLE
+    from_address: str = "no-reply@example.com"
+    # Links in emails point here: the frontend's page that posts the token to the API.
+    app_url: str = "http://localhost:3000"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_starttls: bool = True
+    smtp_timeout_seconds: int = Field(default=10, ge=1, le=60)
 
 
 class CorsSettings(_Section):
@@ -212,6 +235,13 @@ class RateLimitSettings(_Section):
     reauth_per_session: PolicySettings = _policy(10, 15 * _MINUTE, 5)
     reauth_per_ip: PolicySettings = _policy(30, 15 * _MINUTE, 10)
     me_per_session: PolicySettings = _policy(120, _MINUTE, 60)
+    # Routes that take a one-time token (verify email, reset password, accept invitation).
+    token_per_ip: PolicySettings = _policy(30, 15 * _MINUTE, 10)
+    # Routes that send an email to an address the caller names (resend, reset request).
+    email_send_per_ip: PolicySettings = _policy(10, 60 * _MINUTE, 5)
+    email_send_per_email: PolicySettings = _policy(3, 60 * _MINUTE, 3)
+    # Invitations sent, per session (each one sends an email).
+    invite_per_session: PolicySettings = _policy(30, 60 * _MINUTE, 10)
     org_per_session: PolicySettings = _policy(120, _MINUTE, 60)
     # Creating an organization (also bounded in total by ORG__MAX_ORGS_PER_USER).
     org_create_per_session: PolicySettings = _policy(10, 60 * _MINUTE, 5)
@@ -222,6 +252,7 @@ class OrgSettings(_Section):
     max_orgs_per_user: int = Field(default=20, ge=1, le=10_000)
     # Custom roles per organization, so role lists stay small.
     max_custom_roles: int = Field(default=50, ge=0, le=1_000)
+    invitation_ttl: timedelta = timedelta(days=7)
 
 
 class Settings(BaseSettings):
@@ -247,6 +278,7 @@ class Settings(BaseSettings):
     request: RequestSettings = Field(default_factory=RequestSettings)
     rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
     org: OrgSettings = Field(default_factory=OrgSettings)
+    email: EmailSettings = Field(default_factory=EmailSettings)
 
     @model_validator(mode="after")
     def _refresh_outlives_access(self) -> Self:
@@ -306,6 +338,8 @@ class Settings(BaseSettings):
             problems.append("RATE_LIMIT__ENABLED must be true")
         if self.rate_limit.auth_fail_open:
             problems.append("RATE_LIMIT__AUTH_FAIL_OPEN must be false")
+        if self.email.backend is EmailBackend.CONSOLE:
+            problems.append("EMAIL__BACKEND must be smtp (console only logs emails)")
         return problems
 
     def ensure_safe(self) -> None:

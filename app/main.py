@@ -25,6 +25,7 @@ from app.core.middleware import (
 )
 from app.core.security import start_password_hashing, stop_password_hashing
 from app.infra.database import create_engine, create_session_factory, ping_database
+from app.infra.email import create_email_sender
 from app.infra.rate_limit import LimiterHealth, RateLimiter
 from app.infra.redis import create_redis, ping_redis
 from app.schemas.errors import COMMON_ERROR_RESPONSES, PROBLEM_SCHEMAS
@@ -118,6 +119,7 @@ def create_app(
         openapi_url="/openapi.json" if settings.docs_enabled else None,
     )
     app.state.settings = settings
+    app.state.email_sender = create_email_sender(settings.email, settings.environment)
     app.state.injected_health_checks = health_checks
     # Until the lifespan has started (or if it never runs), there is nothing to check: the
     # probe has no checks and therefore reports not ready.

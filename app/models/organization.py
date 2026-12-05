@@ -108,3 +108,6 @@ class Invitation(UUIDPrimaryKey, Timestamps, Base):
     expires_at: Mapped[datetime]
     accepted_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]
+
+    organization: Mapped[Organization] = relationship(lazy="raise")
+    role: Mapped[Role] = relationship(lazy="raise")

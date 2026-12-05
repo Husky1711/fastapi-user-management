@@ -90,6 +90,9 @@ REAUTH_BUSY_RESPONSE: dict[int | str, dict[str, Any]] = {
         "Another password check for this session is still running (`auth.reauth_busy`)",
     ),
 }
+INVALID_TOKEN_RESPONSE = _problem(
+    ProblemOut, "The token is invalid, expired or already used (`auth.invalid_token`)"
+)
 NOT_FOUND_RESPONSE: dict[int | str, dict[str, Any]] = {
     404: _problem(ProblemOut, "Not found (or not visible to you)"),
 }

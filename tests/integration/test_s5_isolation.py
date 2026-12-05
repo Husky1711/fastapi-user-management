@@ -29,6 +29,9 @@ ORG_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/roles", {"key": "spy", "name": "Spy", "permissions": []}),
     ("PATCH", f"/roles/{ANY}", {"name": "X"}),
     ("DELETE", f"/roles/{ANY}", None),
+    ("GET", "/invitations", None),
+    ("POST", "/invitations", {"email": "spy@example.com", "role_id": str(ANY)}),
+    ("POST", f"/invitations/{ANY}/revoke", None),
 ]
 
 
@@ -40,7 +43,9 @@ def test_s5_4_01_every_org_scoped_route_is_in_the_isolation_suite() -> None:
             path = getattr(route, "path", "")
             for method in getattr(route, "methods", set()):
                 if path.startswith("/orgs/{org_id}"):
-                    normalized = path.replace("{user_id}", str(ANY)).replace("{role_id}", str(ANY))
+                    normalized = path
+                    for name in ("{user_id}", "{role_id}", "{invitation_id}"):
+                        normalized = normalized.replace(name, str(ANY))
                     assert (method, normalized) in listed, f"{method} {path} not in ORG_ROUTES"
                     seen.add((method, normalized))
     assert seen == listed  # and nothing listed is stale

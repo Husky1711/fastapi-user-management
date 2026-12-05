@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Request, Response
+from fastapi import BackgroundTasks, Depends, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -13,6 +13,7 @@ from app.core import clock
 from app.core.client import USER_AGENT_MAX_LENGTH, ClientInfo
 from app.core.config import Settings
 from app.core.errors import NO_STORE_HEADERS, Unauthorized
+from app.infra.email import Email, EmailSender
 from app.services import organizations
 from app.services.auth import CurrentUser, authenticate
 from app.services.organizations import OrgContext
@@ -112,3 +113,19 @@ def require_permission(permission: str) -> Callable[[OrgContext], Awaitable[OrgC
         return context
 
     return allowed
+
+
+class Mailer:
+    """Sends the emails a service returns after the response, so the answer's timing doesn't
+    depend on the mail server (or on whether an email was sent at all)."""
+
+    def __init__(self, request: Request, background: BackgroundTasks) -> None:
+        self._sender: EmailSender = request.app.state.email_sender
+        self._background = background
+
+    def send_later(self, email: Email | None) -> None:
+        if email is not None:
+            self._background.add_task(self._sender.send, email)
+
+
+Mail = Annotated[Mailer, Depends(Mailer)]

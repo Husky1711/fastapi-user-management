@@ -456,6 +456,8 @@ async def test_s3_4_03_any_other_integrity_error_at_signup_is_raised(
                 password=PASSWORD,
                 full_name="N" * 201,
                 client=ClientInfo(ip=None, user_agent=None),
+                settings=make_settings(),
+                now=datetime.now(UTC),
             )
 
 
@@ -554,16 +556,11 @@ async def test_s3_4_23_disabled_signup_is_not_advertised(db_connection: AsyncCon
     assert LOGIN in hidden
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Known gap, roadmap step 6: until email verification gates login, signing up "
-    "with an email and then logging in with that password shows whether the email was free",
-)
 async def test_s3_4_24_signup_then_login_does_not_reveal_whether_the_email_was_free(
     db_connection: AsyncConnection,
 ) -> None:
-    async with api_client(db_connection) as http:
+    """Closed in step 6: login waits for email verification (the default)."""
+    async with api_client(db_connection, auth=AuthSettings(require_verified_email=True)) as http:
         email = _email()
         signup = await http.post(SIGNUP, json={"email": email, "password": PASSWORD})
         if signup.status_code != 202:  # not the known gap: fail for real, not as "expected"

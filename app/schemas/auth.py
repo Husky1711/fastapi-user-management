@@ -31,7 +31,26 @@ class RefreshIn(_Input):
 
 
 class SignupAcceptedOut(BaseModel):
-    detail: str = "If this email can be used, the account is ready: log in to continue."
+    detail: str = (
+        "If this email can be used, we've sent a link to confirm it. Confirm, then log in."
+    )
+
+
+class TokenIn(_Input):
+    token: str = Field(min_length=1, max_length=MAX_TOKEN_INPUT, description="From the email link.")
+
+
+class EmailIn(_Input):
+    email: str = Field(max_length=MAX_EMAIL_INPUT)
+
+
+class PasswordResetIn(_Input):
+    token: str = Field(min_length=1, max_length=MAX_TOKEN_INPUT)
+    new_password: str = Field(max_length=MAX_PASSWORD_INPUT)
+
+
+class EmailSentOut(BaseModel):
+    detail: str = "If this email has an account that needs it, we've sent a link."
 
 
 class TokenOut(BaseModel):

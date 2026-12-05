@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 
 from app.core import clock
-from app.core.deps import AppSettings, Authenticated, Client, DbSession
+from app.core.deps import AppSettings, Authenticated, Client, DbSession, Mail
 from app.core.pagination import Page, PaginationParams
 from app.core.rate_limiting import ME_LIMITS, REAUTH_LIMITS, rate_limit
 from app.schemas.auth import ReauthIn, password_of
@@ -132,8 +132,9 @@ async def change_password(
     session: DbSession,
     client: Client,
     settings: AppSettings,
+    mail: Mail,
 ) -> None:
-    await me.change_password(
+    notice = await me.change_password(
         session,
         settings,
         current,
@@ -142,3 +143,4 @@ async def change_password(
         client=client,
         now=clock.now(),
     )
+    mail.send_later(notice)

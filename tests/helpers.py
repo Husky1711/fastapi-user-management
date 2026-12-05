@@ -12,7 +12,10 @@ from pydantic import SecretStr
 from starlette.types import Message
 
 from app.core.config import (
+    AuthSettings,
     DatabaseSettings,
+    EmailBackend,
+    EmailSettings,
     Environment,
     JwtSettings,
     RateLimitSettings,
@@ -42,6 +45,11 @@ def make_settings(**overrides: Any) -> Settings:
         "rate_limit": RateLimitSettings(enabled=False),
     }
     values.update(overrides)
+    # Most tests sign up and log in at once; email verification has its own tests (step 6),
+    # which set `require_verified_email` explicitly.
+    auth = values.get("auth", AuthSettings())
+    if "require_verified_email" not in auth.model_fields_set:
+        values["auth"] = auth.model_copy(update={"require_verified_email": False})
     return Settings(_env_file=None, **values)
 
 
@@ -56,6 +64,7 @@ def strict_settings(
         "database": SAFE_DB,
         "redis": SAFE_REDIS,
         "rate_limit": RateLimitSettings(),  # strict environments refuse it switched off
+        "email": EmailSettings(backend=EmailBackend.SMTP),
     }
     values.update(overrides)
     return make_settings(**values)

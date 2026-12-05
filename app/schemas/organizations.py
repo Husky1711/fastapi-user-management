@@ -15,8 +15,9 @@ from pydantic import (
 )
 
 from app.core.permissions import PERMISSIONS
-from app.models import Membership, OrganizationStatus, Role
+from app.models import Invitation, Membership, Organization, OrganizationStatus, Role
 from app.models.organization import SLUG_MAX_LENGTH, SLUG_PATTERN
+from app.schemas.auth import MAX_EMAIL_INPUT, MAX_PASSWORD_INPUT, MAX_TOKEN_INPUT
 
 
 def _lower(value: object) -> object:
@@ -153,3 +154,47 @@ class RoleUpdateIn(_Patch):
     name: RoleName | None = None
     description: Description | None = None
     permissions: Permissions | None = None
+
+
+class InvitationIn(_In):
+    email: str = Field(max_length=MAX_EMAIL_INPUT)
+    role_id: uuid.UUID
+
+
+class InvitationOut(BaseModel):
+    """Pending invitations show the full address: the inviter typed it."""
+
+    id: uuid.UUID
+    email: str
+    role: str
+    created_at: datetime
+    expires_at: datetime
+
+    @classmethod
+    def of(cls, invitation: Invitation) -> "InvitationOut":
+        return cls(
+            id=invitation.id,
+            email=invitation.email,
+            role=invitation.role.key,
+            created_at=invitation.created_at,
+            expires_at=invitation.expires_at,
+        )
+
+
+class AcceptIn(_In):
+    token: str = Field(min_length=1, max_length=MAX_TOKEN_INPUT)
+
+
+class AcceptNewIn(AcceptIn):
+    password: str = Field(max_length=MAX_PASSWORD_INPUT)
+    full_name: str | None = Field(default=None, max_length=200)
+
+
+def joined(organization: Organization, role: Role) -> MyOrgOut:
+    return MyOrgOut(
+        id=organization.id,
+        name=organization.name,
+        slug=organization.slug,
+        role=role.key,
+        role_name=role.name,
+    )

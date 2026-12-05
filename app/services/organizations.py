@@ -123,7 +123,7 @@ async def update(
     organization = context.organization
     try:
         async with transaction(session):
-            locked = await _lock(session, context)
+            locked = await lock_org(session, context)
             for field, value in changes.items():
                 setattr(locked, field, value)
             _record(session, "org.updated", context.current, locked.id, client, details=changes)
@@ -137,7 +137,7 @@ async def update(
 async def delete(session: AsyncSession, context: OrgContext, *, client: ClientInfo) -> None:
     """Members, custom roles and invitations go with it; audit entries stay."""
     async with transaction(session):
-        organization = await _lock(session, context)
+        organization = await lock_org(session, context)
         _record(
             session,
             "org.deleted",
@@ -155,7 +155,7 @@ async def transfer_ownership(
 ) -> None:
     """The member becomes an owner; the caller, if an owner, becomes an admin."""
     async with transaction(session):
-        await _lock(session, context)
+        await lock_org(session, context)
         memberships = MembershipRepository(session)
         target = await _member(memberships, context, user_id)
         if target.user_id == context.user_id:
@@ -201,14 +201,14 @@ async def change_role(
     client: ClientInfo,
 ) -> None:
     async with transaction(session):
-        await _lock(session, context)
+        await lock_org(session, context)
         roles, memberships = RoleRepository(session), MembershipRepository(session)
         target = await _member(memberships, context, user_id)
         role = await roles.get(organization_id=context.organization_id, role_id=role_id)
         if role is None:
             raise NotFound(code="role.not_found")
         await _may_manage(roles, context, target)
-        _within_own_permissions(context, _keys(role))
+        within_own_permissions(context, _keys(role))
         if role.id != target.role_id:
             await _keeps_an_owner(memberships, context, target)
             target.role_id = role.id
@@ -230,7 +230,7 @@ async def remove_member(
     if user_id != context.user_id:
         require(context, "members:remove")
     async with transaction(session):
-        await _lock(session, context)
+        await lock_org(session, context)
         memberships = MembershipRepository(session)
         target = await _member(memberships, context, user_id)
         await _may_manage(RoleRepository(session), context, target)
@@ -267,13 +267,13 @@ async def create_role(
 ) -> Role:
     if key in SYSTEM_ROLES:
         raise Conflict(code="role.key_taken")
-    _within_own_permissions(context, permissions)
+    within_own_permissions(context, permissions)
     role = Role(
         organization_id=context.organization_id, key=key, name=name, description=description
     )
     try:
         async with transaction(session):
-            await _lock(session, context)
+            await lock_org(session, context)
             roles = RoleRepository(session)
             if await roles.count_custom(organization_id=context.organization_id) >= (
                 settings.max_custom_roles
@@ -302,12 +302,12 @@ async def update_role(
 ) -> Role:
     """Only the fields in `sent` change (`description` can be cleared with None)."""
     async with transaction(session):
-        await _lock(session, context)
+        await lock_org(session, context)
         roles = RoleRepository(session)
         role = await _custom_role(roles, context, role_id)
-        _within_own_permissions(context, _keys(role))
+        within_own_permissions(context, _keys(role))
         if permissions is not None:
-            _within_own_permissions(context, permissions)
+            within_own_permissions(context, permissions)
             role.permissions = await roles.permissions(frozenset(permissions))
         if name is not None:
             role.name = name
@@ -322,10 +322,10 @@ async def delete_role(
 ) -> None:
     try:
         async with transaction(session):
-            await _lock(session, context)
+            await lock_org(session, context)
             roles = RoleRepository(session)
             role = await _custom_role(roles, context, role_id)
-            _within_own_permissions(context, _keys(role))
+            within_own_permissions(context, _keys(role))
             _record_role(session, "role.deleted", context, role, client)
             await session.flush()
             await roles.delete(organization_id=context.organization_id, role_id=role_id)
@@ -338,7 +338,7 @@ async def delete_role(
 # --- Helpers ---
 
 
-async def _lock(session: AsyncSession, context: OrgContext) -> Organization:
+async def lock_org(session: AsyncSession, context: OrgContext) -> Organization:
     organization = await OrganizationRepository(session).lock(
         organization_id=context.organization_id
     )
@@ -381,7 +381,7 @@ def _keys(role: Role) -> frozenset[str]:
     return frozenset(permission.key for permission in role.permissions)
 
 
-def _within_own_permissions(context: OrgContext, permissions: Collection[str]) -> None:
+def within_own_permissions(context: OrgContext, permissions: Collection[str]) -> None:
     """You can't hand out (or take away) more than you have yourself."""
     if not set(permissions) <= context.permissions:
         raise Forbidden(code="role.exceeds_your_permissions")
@@ -391,7 +391,7 @@ async def _may_manage(roles: RoleRepository, context: OrgContext, target: Member
     held = await roles.permission_keys(
         organization_id=context.organization_id, role_id=target.role_id
     )
-    _within_own_permissions(context, held)
+    within_own_permissions(context, held)
 
 
 async def _keeps_an_owner(

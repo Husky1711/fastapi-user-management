@@ -7,7 +7,7 @@ and every successful answer is sent with `Cache-Control: no-store`.
 
 from fastapi import APIRouter, Depends
 
-from app.api.v1 import auth, me, members, organizations, roles
+from app.api.v1 import auth, invitations, me, members, organizations, roles
 from app.core.deps import no_store
 from app.schemas.errors import API_ERROR_RESPONSES
 
@@ -17,6 +17,7 @@ FEATURE_ROUTERS: tuple[APIRouter, ...] = (
     organizations.router,
     members.router,
     roles.router,
+    invitations.router,
 )
 
 

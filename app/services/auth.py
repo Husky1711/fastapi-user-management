@@ -29,10 +29,11 @@ from app.core.security import (
     verify_password,
 )
 from app.infra.database import UnitOfWork, end_read, is_unique_violation, transaction
-from app.models import RevokeReason, User, UserSession, UserStatus
-from app.repositories import SessionRepository, UserRepository
+from app.infra.email import Email
+from app.models import OneTimeToken, RevokeReason, TokenPurpose, User, UserSession, UserStatus
+from app.repositories import OneTimeTokenRepository, SessionRepository, UserRepository
 from app.repositories.sessions import ReauthCounters, ReauthOutcome
-from app.services import audit
+from app.services import audit, notifications
 
 log = get_logger(__name__)
 
@@ -87,10 +88,18 @@ async def authenticate(
 
 
 async def signup(
-    session: AsyncSession, *, email: str, password: str, full_name: str | None, client: ClientInfo
-) -> None:
+    session: AsyncSession,
+    *,
+    email: str,
+    password: str,
+    full_name: str | None,
+    client: ClientInfo,
+    settings: Settings,
+    now: datetime,
+) -> Email | None:
     """Create an account, or do nothing if the email is taken. The caller can't tell which:
-    both paths validate, hash the password and return the same answer."""
+    both paths validate, hash the password and return the same answer. A new account gets a
+    verification email (returned, for the caller to send after the response)."""
     email = normalize_email(email)
     check_password_rules(password)
     await end_read(session)
@@ -100,17 +109,44 @@ async def signup(
         async with transaction(session):
             if await users.get_by_email(email) is not None:
                 audit.record(session, action="auth.signup_existing_email", client=client)
-                return
+                return None
             user = User(
                 id=uuid.uuid4(), email=email, password_hash=password_hash, full_name=full_name
             )
             users.add(user)
             await session.flush()  # the audit row refers to the user: insert the user first
             audit.record(session, action="auth.signed_up", client=client, actor_user_id=user.id)
+            token = issue_token(session, user.id, TokenPurpose.VERIFY_EMAIL, settings, now)
     except IntegrityError as error:
         if not is_unique_violation(error, "uq_users_email"):
             raise  # any other integrity problem is a bug, never "email taken"
         # The same email signed up concurrently, or a deleted account still holds it.
+        return None
+    return notifications.verify_email(
+        email, token, app_url=settings.email.app_url, ttl=settings.auth.verify_email_ttl
+    )
+
+
+def issue_token(
+    session: AsyncSession, user_id: UUID, purpose: TokenPurpose, settings: Settings, now: datetime
+) -> str:
+    """A new one-time token for the user (only its hash is stored); give it by email."""
+    ttl = (
+        settings.auth.verify_email_ttl
+        if purpose is TokenPurpose.VERIFY_EMAIL
+        else settings.auth.password_reset_ttl
+    )
+    token = new_opaque_token()
+    OneTimeTokenRepository(session).add(
+        OneTimeToken(
+            user_id=user_id,
+            purpose=purpose,
+            token_hash=hash_token(token),
+            created_at=now,
+            expires_at=now + ttl,
+        )
+    )
+    return token
 
 
 class LimitCheck(Protocol):
@@ -134,7 +170,7 @@ async def login(
     limits: LimitCheck,
 ) -> IssuedTokens:
     await limits.check(email=email)  # before any database or password work
-    user = await _user_by_email(session, email)
+    user = await user_by_email(session, email)
     await end_read(session)  # no pool connection is held while Argon2 runs
     if user is None:
         await verify_dummy_password(password)
@@ -145,7 +181,7 @@ async def login(
     verified = Verified(hash=user.password_hash, rehash=None)
     # The upgrade hash runs only for an account that can log in: on a locked or disabled
     # one it would make a right guess slower than a wrong one (a timing oracle, audit run 2).
-    if can_log_in(user, now) and password_needs_rehash(user.password_hash):
+    if can_log_in(user, now, settings.auth) and password_needs_rehash(user.password_hash):
         rehash = await hash_password(password, anonymous=True)
         verified = Verified(hash=user.password_hash, rehash=rehash)
     tokens = await _complete_login(session, settings, user.id, verified, client, now)
@@ -168,7 +204,11 @@ async def _complete_login(
     password that was checked is no longer the account's password)."""
     async with transaction(session):
         user = await lock_user(session, user_id)
-        if user is None or not can_log_in(user, now) or user.password_hash != verified.hash:
+        if (
+            user is None
+            or not can_log_in(user, now, settings.auth)
+            or user.password_hash != verified.hash
+        ):
             actor = user_id if user is not None else None  # a removed user can't be referenced
             audit.record(session, action="auth.login_refused", client=client, actor_user_id=actor)
             return None
@@ -179,7 +219,7 @@ async def _complete_login(
     return tokens
 
 
-async def _user_by_email(session: AsyncSession, email: str) -> User | None:
+async def user_by_email(session: AsyncSession, email: str) -> User | None:
     try:
         return await UserRepository(session).get_by_email(normalize_email(email))
     except InvalidEmail:  # not an address: no such account (no different error to probe)
@@ -194,9 +234,12 @@ def is_active(user: User) -> bool:
     return user.status == UserStatus.ACTIVE and user.deleted_at is None
 
 
-def can_log_in(user: User, now: datetime) -> bool:
-    """Active, not deleted and not locked: what a login requires."""
-    return is_active(user) and not is_locked(user, now)
+def can_log_in(user: User, now: datetime, settings: AuthSettings) -> bool:
+    """Active, not deleted, not locked and, if required, verified: what a login requires.
+    An unverified account is refused like a wrong password, so signing up with someone's
+    email and then logging in reveals nothing (step 3 review round 2, M3)."""
+    verified = user.email_verified or not settings.require_verified_email
+    return is_active(user) and not is_locked(user, now) and verified
 
 
 def _mark_login(user: User, now: datetime, new_hash: str | None) -> None:

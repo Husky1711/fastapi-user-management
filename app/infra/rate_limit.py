@@ -183,6 +183,14 @@ class RateLimiter:
         if checks:
             await self._run(_REFUND, checks, lambda p: [p.interval_us], now)
 
+    async def forget(self, checks: Sequence[tuple[Policy, str]]) -> None:
+        """Empty these buckets (the subject proved legitimate, e.g. a password reset)."""
+        if checks:
+            try:
+                await self._redis.delete(*[self.key(policy, subject) for policy, subject in checks])
+            except RedisError as error:
+                raise RateLimiterUnavailable(type(error).__name__) from error
+
     async def _run(
         self,
         source: str,

@@ -11,9 +11,10 @@ from app.core.config import Settings
 from app.core.errors import NotFound, Unprocessable
 from app.core.pagination import PaginationParams
 from app.core.security import check_password_rules, hash_password
+from app.infra.email import Email
 from app.models import RevokeReason, User, UserSession
 from app.repositories import SessionRepository, Slice
-from app.services import audit
+from app.services import audit, notifications
 from app.services.auth import (
     REAUTH_REFUSED,
     CurrentUser,
@@ -128,10 +129,10 @@ async def change_password(
     new_password: str,
     client: ClientInfo,
     now: datetime,
-) -> None:
+) -> Email:
     """Needs the current password (a stolen access token alone can't take the account),
     within the session's re-entry budget (ADR-0012). Every other session ends; this one
-    stays signed in."""
+    stays signed in. Returns the "password changed" notice (ASVS V2.2.3) to send."""
     check_password_rules(new_password)
     if _same(new_password, current_password):  # decided on the inputs: reveals nothing
         raise PasswordUnchanged
@@ -159,6 +160,7 @@ async def change_password(
         audit.record(session, action=action, client=client, actor_user_id=actor)
     if refusal is not None:  # raised after the commit, so the "refused" audit entry is kept
         raise refusal
+    return notifications.password_changed(current.user.email)
 
 
 async def _replace_password(
