@@ -30,6 +30,7 @@ class AppError(Exception):
     status_code: ClassVar[int] = HTTPStatus.BAD_REQUEST
     default_code: ClassVar[str] = "request.invalid"
     default_detail: ClassVar[str] = "The request could not be processed."
+    default_headers: ClassVar[dict[str, str] | None] = None
 
     def __init__(
         self,
@@ -40,7 +41,8 @@ class AppError(Exception):
     ) -> None:
         self.detail = detail or self.default_detail
         self.code = code or self.default_code
-        self.headers = headers
+        defaults = dict(self.default_headers) if self.default_headers else None
+        self.headers = headers if headers is not None else defaults  # a copy per error
         super().__init__(self.detail)
 
 
@@ -90,6 +92,7 @@ class ServiceBusy(AppError):
     status_code = HTTPStatus.SERVICE_UNAVAILABLE
     default_code = "service.busy"
     default_detail = "The service is busy. Try again shortly."
+    default_headers: ClassVar[dict[str, str] | None] = {"Retry-After": "5"}  # review R2 L3
 
 
 class RateLimitUnavailable(AppError):
@@ -98,6 +101,7 @@ class RateLimitUnavailable(AppError):
     status_code = HTTPStatus.SERVICE_UNAVAILABLE
     default_code = "rate_limit.unavailable"
     default_detail = "The service is temporarily unavailable. Try again shortly."
+    default_headers: ClassVar[dict[str, str] | None] = {"Retry-After": "5"}
 
 
 def _status_phrase(status: int) -> str:

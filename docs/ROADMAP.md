@@ -29,7 +29,7 @@ How we get from the current code (reviewed at commit `209a9bd`, rated 4/10) to t
 | 5 | Organizations, memberships & permissions | ✅ Built (final gate pending) |
 | 6 | Account lifecycle & email | ✅ Built (final gate pending) |
 | 7 | Platform admin, audit log & events | ✅ Built (final gate pending; events in v1.1) |
-| 8 | API polish, performance & operations | ⬜ Not started |
+| 8 | API polish, performance & operations | ✅ Built (final gate pending; metrics and load test in v1.1) |
 | 9 | Security hardening & review | ⬜ Not started |
 | 10 | Template release (v1.0.0) | ⬜ Not started |
 
@@ -249,16 +249,16 @@ missing CRUD.
 
 **Goal:** production-ready behaviour under load.
 
-- [ ] Every endpoint has typed `response_model`, examples and documented error codes
-- [ ] Prometheus `/metrics`
-- [ ] Cleanup command for expired sessions/tokens/invitations, documented for cron / k8s CronJob
-- [ ] DB pool sizing from settings; uvicorn proxy headers; graceful shutdown
-- [ ] Load test (k6 or Locust) in `tests/load/`; record results in `docs/PERFORMANCE.md`
-- [ ] Meet the performance targets in `docs/VISION.md` §5
-- [ ] Log writer: shutdown and reconfigure never raise or hang when the queue is full or stdout is stuck (evict for the stop signal, bounded join); `prepare` works on a copy so other handlers keep `exc_info`; stuck-writer test cleans up in `finally` (from step 1 review, R5-01/02/05)
-- [ ] Readiness reports not ready until the database is at the code's migration head (or a documented migration job runs first) (from step 2 review, R1-09)
-- [ ] Refuse `DATABASE__ECHO=true` in staging/production (from step 3 audit hardening notes, runs 1 and 2; `hide_parameters=True` was done in step 3, review round 10)
-- [ ] Rate-limit loose ends (from step 4 review round 2): test a login whose refund hits a Redis outage (L2); `Retry-After` on 503 `rate_limit.unavailable` and `auth.busy` (L3); test that invalid bearer tokens on `/me` spend the address limit (L6); log a warning once when the client address is unknown, since all such callers share one bucket (L7); 4.4-16 asserts the owner's `Retry-After` is at most one refill interval, and tests get the app from `api_client` instead of httpx internals (L10)
+- [x] Every endpoint has typed `response_model`, examples and documented error codes
+- [ ] Prometheus `/metrics` — moved to v1.1 (ADR-0014)
+- [x] Cleanup command for expired sessions/tokens/invitations, documented for cron / k8s CronJob
+- [x] DB pool sizing from settings; uvicorn proxy headers; graceful shutdown
+- [ ] Load test (k6 or Locust) in `tests/load/`; record results in `docs/PERFORMANCE.md` — moved to v1.1 (ADR-0014)
+- [ ] Meet the performance targets in `docs/VISION.md` §5 — moved to v1.1 (ADR-0014)
+- [ ] Log writer: shutdown and reconfigure never raise or hang when the queue is full or stdout is stuck (evict for the stop signal, bounded join); `prepare` works on a copy so other handlers keep `exc_info`; stuck-writer test cleans up in `finally` (from step 1 review, R5-01/02/05) — moved to v1.1 (ADR-0014)
+- [x] Readiness reports not ready until the database is at the code's migration head (or a documented migration job runs first) (from step 2 review, R1-09)
+- [x] Refuse `DATABASE__ECHO=true` in staging/production (from step 3 audit hardening notes, runs 1 and 2; `hide_parameters=True` was done in step 3, review round 10)
+- [x] Rate-limit loose ends (from step 4 review round 2): test a login whose refund hits a Redis outage (L2); `Retry-After` on 503 `rate_limit.unavailable` and `auth.busy` (L3); test that invalid bearer tokens on `/me` spend the address limit (L6); log a warning once when the client address is unknown, since all such callers share one bucket (L7); 4.4-16 asserts the owner's `Retry-After` is at most one refill interval, and tests get the app from `api_client` instead of httpx internals (L10)
 
 **Fixes from review:** blocking calls inside `async` routes; duplicate DB lookups per request;
 120 DB connections per instance; client IP wrong behind a load balancer; no metrics; expired

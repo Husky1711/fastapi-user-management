@@ -24,7 +24,12 @@ from app.core.middleware import (
     RequestContextMiddleware,
 )
 from app.core.security import start_password_hashing, stop_password_hashing
-from app.infra.database import create_engine, create_session_factory, ping_database
+from app.infra.database import (
+    create_engine,
+    create_session_factory,
+    migration_head,
+    ping_database,
+)
 from app.infra.email import create_email_sender
 from app.infra.rate_limit import LimiterHealth, RateLimiter
 from app.infra.redis import create_redis, ping_redis
@@ -62,7 +67,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     checks = (
         injected
         if injected is not None
-        else {"database": partial(ping_database, engine), "redis": partial(ping_redis, redis)}
+        else {
+            "database": partial(ping_database, engine, migration_head()),
+            "redis": partial(ping_redis, redis),
+        }
     )
     app.state.readiness = _readiness_probe(settings, checks)
     log.info("startup", environment=settings.environment, version=__version__)

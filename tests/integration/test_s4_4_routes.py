@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core import clock
 from app.core.config import PolicySettings, RateLimitSettings
-from app.infra.rate_limit import RateLimiter
+from app.infra.rate_limit import RateLimiter, RateLimiterUnavailable
 from app.models import User
 from tests.api import api_client, signed_in
 from tests.db import SERVICES, reauth_counters
@@ -258,6 +258,9 @@ async def test_s4_4_16_a_slow_guesser_following_retry_after_never_locks_the_acco
         owner = await _login(http, email)
     assert refused > 5  # the limit did the work
     assert owner.status_code in (200, 429)  # never 401 "locked"; at worst a short wait
+    if owner.status_code == 429:  # the wait is at most one refill of the tightest policy
+        slowest = RateLimitSettings().login_per_ip_email
+        assert int(owner.headers["Retry-After"]) <= (slowest.period / slowest.rate).total_seconds()
 
 
 async def test_s4_4_17_failures_spread_beyond_the_window_never_add_up(
@@ -341,3 +344,33 @@ async def test_s4_4_21_headers_show_the_tightest_policy_of_both_checks(
         me = await http.get(f"{API}/me", headers=user.headers)
     assert me.status_code == 200
     assert (me.headers["RateLimit-Limit"], me.headers["RateLimit-Remaining"]) == ("2", "1")
+
+
+async def test_s4_4_22_a_login_whose_refund_hits_a_redis_outage_still_succeeds(
+    db_connection: AsyncConnection, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review round 2, L2: the refund is best effort; the login is never undone by it."""
+    async with api_client(db_connection, rate_limit=RateLimitSettings()) as http:
+        email = await _signup(http)
+        app = app_of(http)
+        working = app.state.rate_limiter
+
+        async def refund_fails(*_: object, **__: object) -> None:
+            raise RateLimiterUnavailable("ConnectionError")
+
+        broken = RateLimiter(app.state.redis, prefix=working._prefix)
+        broken.refund = refund_fails  # type: ignore[method-assign]
+        app.state.rate_limiter = broken
+        answer = await _login(http, email)
+    assert answer.status_code == 200
+    assert "rate limiter unavailable" in caplog.text
+
+
+async def test_s4_4_23_invalid_tokens_on_a_signed_in_route_spend_the_address_limit(
+    db_connection: AsyncConnection,
+) -> None:
+    """Review round 2, L6 (round 1, M1): the address is counted before authentication."""
+    async with api_client(db_connection, rate_limit=RateLimitSettings(global_per_ip=TIGHT)) as http:
+        bad = {"Authorization": "Bearer not-a-token"}
+        answers = [await http.get(f"{API}/me", headers=bad) for _ in range(3)]
+    assert [a.status_code for a in answers] == [401, 401, 429]

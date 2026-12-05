@@ -339,6 +339,8 @@ class Settings(BaseSettings):
             problems.append("RATE_LIMIT__ENABLED must be true")
         if self.rate_limit.auth_fail_open:
             problems.append("RATE_LIMIT__AUTH_FAIL_OPEN must be false")
+        if self.database.echo:
+            problems.append("DATABASE__ECHO must be false (it logs every statement)")
         if self.email.backend is EmailBackend.CONSOLE:
             problems.append("EMAIL__BACKEND must be smtp (console only logs emails)")
         return problems
