@@ -25,7 +25,7 @@ How we get from the current code (reviewed at commit `209a9bd`, rated 4/10) to t
 | 1 | Project skeleton & tooling | ✅ Done (review round 5: 9.0/10) |
 | 2 | Database foundation | ✅ Done (review round 3: 8.9/10; Scalability 8 carried to step 3) |
 | 3 | Authentication core | ✅ Done (review round 10: 9.0/10) |
-| 4 | Rate limiting | ✅ Done |
+| 4 | Rate limiting | ✅ Done (review round 2: 8.4/10, areas at 8 fixed or carried) |
 | 5 | Organizations, memberships & permissions | ⬜ Not started |
 | 6 | Account lifecycle & email | ⬜ Not started |
 | 7 | Platform admin, audit log & events | ⬜ Not started |
