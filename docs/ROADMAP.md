@@ -26,11 +26,11 @@ How we get from the current code (reviewed at commit `209a9bd`, rated 4/10) to t
 | 2 | Database foundation | ✅ Done (review round 3: 8.9/10; Scalability 8 carried to step 3) |
 | 3 | Authentication core | ✅ Done (review round 10: 9.0/10) |
 | 4 | Rate limiting | ✅ Done (review round 2: 8.4/10, areas at 8 fixed or carried) |
-| 5 | Organizations, memberships & permissions | ⬜ Not started |
-| 6 | Account lifecycle & email | ⬜ Not started |
-| 7 | Platform admin, audit log & events | ⬜ Not started |
-| 8 | API polish, performance & operations | ⬜ Not started |
-| 9 | Security hardening & review | ⬜ Not started |
+| 5 | Organizations, memberships & permissions | ✅ Built (final gate pending) |
+| 6 | Account lifecycle & email | ✅ Built (final gate pending) |
+| 7 | Platform admin, audit log & events | ✅ Built (final gate pending; events in v1.1) |
+| 8 | API polish, performance & operations | ✅ Built (final gate pending; metrics and load test in v1.1) |
+| 9 | Security hardening & review | ✅ Built (final gate pending) |
 | 10 | Template release (v1.0.0) | ⬜ Not started |
 
 ## Strategy: rebuild beside, then switch
@@ -185,14 +185,14 @@ blocking Redis; wrong `Retry-After`.
 
 **Goal:** multi-tenant organizations with permission-based access control.
 
-- [ ] Organizations CRUD; creator becomes `owner`; slug unique
-- [ ] `get_current_org` + `require_permission("x:y")` dependencies (404 for non-members, 403 for missing permission)
-- [ ] Members: list (paginated), change role, remove; cannot remove or demote the last owner
-- [ ] Roles: list, create custom role, edit permissions (`roles:manage`)
-- [ ] Transfer ownership
-- [ ] `MAX_ORGS_PER_USER` setting (ADR-0003) enforced on create and accept-invite
-- [ ] `GET /me/organizations`
-- [ ] Tenant-isolation test suite: a member of org A gets 404 for every org-B endpoint
+- [x] Organizations CRUD; creator becomes `owner`; slug unique
+- [x] `get_current_org` + `require_permission("x:y")` dependencies (404 for non-members, 403 for missing permission)
+- [x] Members: list (paginated), change role, remove; cannot remove or demote the last owner
+- [x] Roles: list, create custom role, edit permissions (`roles:manage`)
+- [x] Transfer ownership
+- [x] `MAX_ORGS_PER_USER` setting (ADR-0003) enforced on create (accept-invite: step 6)
+- [x] `GET /me/organizations`
+- [x] Tenant-isolation test suite: a member of org A gets 404 for every org-B endpoint
 
 **Fixes from review:** hard-coded role `if/elif` chains; missing org-admin role; signup
 forcing org 1; `/users` returning a different shape per role; no pagination (limit 100);
@@ -208,16 +208,16 @@ missing CRUD.
 
 **Goal:** the account flows every product needs.
 
-- [ ] `EmailSender` protocol; `console` and `smtp` backends; simple templates
-- [ ] One-time tokens (hashed, single use, short expiry) for email verification and password reset
-- [ ] `POST /auth/verify-email`, `POST /auth/verify-email/resend`
-- [ ] `POST /auth/password-reset/request` (same response whether or not the email exists), `POST /auth/password-reset/confirm` (revokes all sessions)
-- [ ] Invitations: create, list, revoke, accept (existing user or sign up through invite)
-- [ ] Setting `REQUIRE_VERIFIED_EMAIL` to block login until verified
-- [ ] Tests for expiry, reuse, enumeration resistance
-- [ ] Notify the user by email after a password change (ASVS V2.2.3, from step 3)
-- [ ] A confirmed password reset clears the account's lockout (`locked_until`, `failed_login_count`, `failed_login_window_start`) and its `login_per_email` rate-limit key, with a test: the reset is the owner's way in while an attacker keeps the account locked (from step 4 review round 1, M7, and round 2, M3)
-- [ ] Close the signup-then-login account probe: login refused until the email is verified (decide the `REQUIRE_VERIFIED_EMAIL` default), or a sign-up for a taken email sends an "account exists" mail and creates nothing; test 3.4-24 then passes and loses its expected-failure mark (from step 3 review round 2, M3)
+- [x] `EmailSender` protocol; `console` and `smtp` backends; simple templates
+- [x] One-time tokens (hashed, single use, short expiry) for email verification and password reset
+- [x] `POST /auth/verify-email`, `POST /auth/verify-email/resend`
+- [x] `POST /auth/password-reset/request` (same response whether or not the email exists), `POST /auth/password-reset/confirm` (revokes all sessions)
+- [x] Invitations: create, list, revoke, accept (existing user or sign up through invite)
+- [x] Setting `REQUIRE_VERIFIED_EMAIL` to block login until verified
+- [x] Tests for expiry, reuse, enumeration resistance
+- [x] Notify the user by email after a password change (ASVS V2.2.3, from step 3)
+- [x] A confirmed password reset clears the account's lockout (`locked_until`, `failed_login_count`, `failed_login_window_start`) and its `login_per_email` rate-limit key, with a test: the reset is the owner's way in while an attacker keeps the account locked (from step 4 review round 1, M7, and round 2, M3)
+- [x] Close the signup-then-login account probe: login refused until the email is verified (decide the `REQUIRE_VERIFIED_EMAIL` default), or a sign-up for a taken email sends an "account exists" mail and creates nothing; test 3.4-24 then passes and loses its expected-failure mark (from step 3 review round 2, M3)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
 
@@ -229,15 +229,15 @@ missing CRUD.
 
 **Goal:** operators can manage everything, and every sensitive action is recorded.
 
-- [ ] Event dispatcher (`app/events`) with typed events; subscribers registered at startup
-- [ ] Audit-log subscriber for auth, membership, role, invitation and admin events
-- [ ] `GET /orgs/{id}/audit` (`audit:read`) and `GET /admin/audit` — filtered, paginated
-- [ ] `/admin/users` and `/admin/organizations`: list, search, disable, enable, delete (soft)
-- [ ] Every admin action audited with actor, target, IP
-- [ ] Re-test a user hard-deleted between a login's read and its lock (3.8-09) once admin deletion exists (from step 3 review round 2, M3)
-- [ ] Audit or count failed logins for unknown emails, with the email masked, so credential stuffing is visible (from step 3 review round 2, L12)
-- [ ] Alert (audit summary or event) when one account repeatedly has sessions ended after failed password re-entries (`auth.session_ended_after_reauth_failures`): a sign of stolen tokens (from step 3 review round 6, L6)
-- [ ] Audit entry for `create-admin` (platform admin created from the CLI) (from step 3 security audit run 2)
+- [ ] Event dispatcher (`app/events`) with typed events; subscribers registered at startup — moved to v1.1 (ADR-0014)
+- [ ] Audit-log subscriber for auth, membership, role, invitation and admin events — moved to v1.1 (ADR-0014)
+- [x] `GET /orgs/{id}/audit` (`audit:read`) and `GET /admin/audit` — filtered, paginated
+- [x] `/admin/users` and `/admin/organizations`: list, search, disable, enable, delete (soft)
+- [x] Every admin action audited with actor, target, IP
+- [ ] Re-test a user hard-deleted between a login's read and its lock (3.8-09) once admin deletion exists (from step 3 review round 2, M3) — moved to v1.1 (ADR-0014)
+- [x] Audit or count failed logins for unknown emails, with the email masked, so credential stuffing is visible (from step 3 review round 2, L12)
+- [ ] Alert (audit summary or event) when one account repeatedly has sessions ended after failed password re-entries (`auth.session_ended_after_reauth_failures`): a sign of stolen tokens (from step 3 review round 6, L6) — moved to v1.1 (ADR-0014)
+- [x] Audit entry for `create-admin` (platform admin created from the CLI) (from step 3 security audit run 2)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
 
@@ -249,16 +249,16 @@ missing CRUD.
 
 **Goal:** production-ready behaviour under load.
 
-- [ ] Every endpoint has typed `response_model`, examples and documented error codes
-- [ ] Prometheus `/metrics`
-- [ ] Cleanup command for expired sessions/tokens/invitations, documented for cron / k8s CronJob
-- [ ] DB pool sizing from settings; uvicorn proxy headers; graceful shutdown
-- [ ] Load test (k6 or Locust) in `tests/load/`; record results in `docs/PERFORMANCE.md`
-- [ ] Meet the performance targets in `docs/VISION.md` §5
-- [ ] Log writer: shutdown and reconfigure never raise or hang when the queue is full or stdout is stuck (evict for the stop signal, bounded join); `prepare` works on a copy so other handlers keep `exc_info`; stuck-writer test cleans up in `finally` (from step 1 review, R5-01/02/05)
-- [ ] Readiness reports not ready until the database is at the code's migration head (or a documented migration job runs first) (from step 2 review, R1-09)
-- [ ] Refuse `DATABASE__ECHO=true` in staging/production (from step 3 audit hardening notes, runs 1 and 2; `hide_parameters=True` was done in step 3, review round 10)
-- [ ] Rate-limit loose ends (from step 4 review round 2): test a login whose refund hits a Redis outage (L2); `Retry-After` on 503 `rate_limit.unavailable` and `auth.busy` (L3); test that invalid bearer tokens on `/me` spend the address limit (L6); log a warning once when the client address is unknown, since all such callers share one bucket (L7); 4.4-16 asserts the owner's `Retry-After` is at most one refill interval, and tests get the app from `api_client` instead of httpx internals (L10)
+- [x] Every endpoint has typed `response_model`, examples and documented error codes
+- [ ] Prometheus `/metrics` — moved to v1.1 (ADR-0014)
+- [x] Cleanup command for expired sessions/tokens/invitations, documented for cron / k8s CronJob
+- [x] DB pool sizing from settings; uvicorn proxy headers; graceful shutdown
+- [ ] Load test (k6 or Locust) in `tests/load/`; record results in `docs/PERFORMANCE.md` — moved to v1.1 (ADR-0014)
+- [ ] Meet the performance targets in `docs/VISION.md` §5 — moved to v1.1 (ADR-0014)
+- [ ] Log writer: shutdown and reconfigure never raise or hang when the queue is full or stdout is stuck (evict for the stop signal, bounded join); `prepare` works on a copy so other handlers keep `exc_info`; stuck-writer test cleans up in `finally` (from step 1 review, R5-01/02/05) — moved to v1.1 (ADR-0014)
+- [x] Readiness reports not ready until the database is at the code's migration head (or a documented migration job runs first) (from step 2 review, R1-09)
+- [x] Refuse `DATABASE__ECHO=true` in staging/production (from step 3 audit hardening notes, runs 1 and 2; `hide_parameters=True` was done in step 3, review round 10)
+- [x] Rate-limit loose ends (from step 4 review round 2): test a login whose refund hits a Redis outage (L2); `Retry-After` on 503 `rate_limit.unavailable` and `auth.busy` (L3); test that invalid bearer tokens on `/me` spend the address limit (L6); log a warning once when the client address is unknown, since all such callers share one bucket (L7); 4.4-16 asserts the owner's `Retry-After` is at most one refill interval, and tests get the app from `api_client` instead of httpx internals (L10)
 
 **Fixes from review:** blocking calls inside `async` routes; duplicate DB lookups per request;
 120 DB connections per instance; client IP wrong behind a load balancer; no metrics; expired
@@ -272,20 +272,20 @@ tokens never cleaned.
 
 **Goal:** prove the security claims.
 
-- [ ] `docs/SECURITY.md`: threat model, data classification, reporting process
-- [ ] ASVS L2 V2/V3/V4 checklist in `docs/security/asvs.md`, each item linked to code or test
+- [x] `docs/SECURITY.md`: threat model, data classification, reporting process
+- [x] ASVS L2 V2/V3/V4 checklist in `docs/security/asvs.md`, each item linked to code or test
 - [ ] Security headers reviewed; CORS allow-list only
-- [ ] `pip-audit` and `bandit` in CI; Dependabot enabled
+- [x] `pip-audit` and `bandit` in CI; Dependabot enabled
 - [x] Stricter startup checks in staging/production: reject low-variety JWT secrets; require a password in `DATABASE__URL` and `REDIS__URL` (done early, in step 1)
 - [ ] Independent review pass (a fresh reviewer that did not write the code)
-- [ ] Well-known-password check compares percent-decoded, case-insensitive passwords (from step 1 review, R5-04)
-- [ ] Refuse breached passwords (ASVS V2.1.7, from step 3): offline list or k-anonymity range query; new dependency needs owner approval
-- [ ] Pepper password hashes (ASVS V2.4.5, from step 3): HMAC key from settings with a key id stored in the hash, rotation through rehash-on-login, documented loss/recovery; ADR first
+- [x] Well-known-password check compares percent-decoded, case-insensitive passwords (from step 1 review, R5-04)
+- [ ] Refuse breached passwords (ASVS V2.1.7, from step 3): offline list or k-anonymity range query; new dependency needs owner approval — moved to v1.1 (ADR-0014)
+- [ ] Pepper password hashes (ASVS V2.4.5, from step 3): HMAC key from settings with a key id stored in the hash, rotation through rehash-on-login, documented loss/recovery; ADR first — moved to v1.1 (ADR-0014)
 
 - [ ] Security audit (gate check 6): no confirmed Critical/High findings
-- [ ] Enforce append-only `audit_logs` in the database (trigger or revoked UPDATE/DELETE) (from step 2 review, R1-17)
-- [ ] Run the whole integration suite once in CI with the default rate limits on, not only the rate-limit tests (from step 4 review round 1, M5)
-- [ ] `docs/SECURITY.md` states the rate-limit residuals: an IPv6 /56 (256 /64 subjects), a dual-stack host (two sources) or a few addresses can still lock an account (the reset in step 6 is the way back in); anyone on the owner's shared NAT or /64 can spend the per-address limits (from step 4 review round 2, M3, and audit run 5)
+- [x] Enforce append-only `audit_logs` in the database (trigger or revoked UPDATE/DELETE) (from step 2 review, R1-17)
+- [x] Run the whole integration suite once in CI with the default rate limits on, not only the rate-limit tests (from step 4 review round 1, M5)
+- [x] `docs/SECURITY.md` states the rate-limit residuals: an IPv6 /56 (256 /64 subjects), a dual-stack host (two sources) or a few addresses can still lock an account (the reset in step 6 is the way back in); anyone on the owner's shared NAT or /64 can spend the per-address limits (from step 4 review round 2, M3, and audit run 5)
 
 **Exit criteria:** every ASVS item in scope is "pass" or has a documented, accepted reason.
 

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import joinedload
 
 from app.core.pagination import PaginationParams
@@ -9,7 +9,7 @@ from app.repositories.base import Repository, Slice
 
 
 class MembershipRepository(Repository):
-    unscoped = frozenset({"add", "list_for_user"})  # insert; a user's own memberships
+    unscoped = frozenset({"add", "list_for_user", "count_for_user"})  # a user's own
 
     def add(self, membership: Membership) -> None:
         self.session.add(membership)
@@ -34,6 +34,23 @@ class MembershipRepository(Repository):
             .order_by(Membership.created_at, Membership.id)
         )
         return await self._page(statement, page)
+
+    async def count_with_role(self, *, organization_id: UUID, role_id: UUID) -> int:
+        statement = select(func.count()).where(
+            Membership.organization_id == organization_id, Membership.role_id == role_id
+        )
+        return int((await self.session.execute(statement)).scalar_one())
+
+    async def delete(self, *, organization_id: UUID, user_id: UUID) -> None:
+        await self.session.execute(
+            delete(Membership).where(
+                Membership.organization_id == organization_id, Membership.user_id == user_id
+            )
+        )
+
+    async def count_for_user(self, user_id: UUID) -> int:
+        statement = select(func.count()).where(Membership.user_id == user_id)
+        return int((await self.session.execute(statement)).scalar_one())
 
     async def list_for_user(self, user_id: UUID, page: PaginationParams) -> Slice[Membership]:
         """A user's own memberships (scoped by user, not organization), with org and role."""

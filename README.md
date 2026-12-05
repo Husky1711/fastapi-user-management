@@ -15,7 +15,7 @@ Requirements: Docker, [`uv`](https://docs.astral.sh/uv/), `make`.
 cp .env.example .env
 make run                 # app + PostgreSQL + Redis
 # http://localhost:8000/docs         interactive API docs
-# http://localhost:8000/health/ready readiness probe
+# http://localhost:8000/health/ready readiness probe (503 until the migrations below run)
 
 # in a second terminal, once the stack is up:
 docker compose exec app alembic upgrade head          # create the schema and seed roles

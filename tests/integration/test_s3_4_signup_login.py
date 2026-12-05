@@ -22,7 +22,7 @@ from app.main import create_app
 from app.models import AuditLog, RevokeReason, User, UserSession, UserStatus
 from app.services import auth
 from tests.api import api_client
-from tests.db import SERVICES, UNREACHABLE_DB, service_database_settings
+from tests.db import AUDIT_RETENTION, LIMITS_ON, SERVICES, UNREACHABLE_DB, service_database_settings
 from tests.helpers import check_ok, client_for, make_settings
 
 pytestmark = SERVICES
@@ -221,6 +221,8 @@ async def test_s3_4_07_unknown_email_and_wrong_password_both_run_one_argon2_veri
     assert all(c.startswith("$argon2id") for c in calls)
 
 
+@pytest.mark.over_limits
+@pytest.mark.skipif(LIMITS_ON, reason="exceeds the default rate limits on purpose")
 async def test_s3_4_08_five_failures_lock_the_account_even_for_the_right_password(
     db: AsyncSession, db_connection: AsyncConnection
 ) -> None:
@@ -245,6 +247,8 @@ async def test_s3_4_08_five_failures_lock_the_account_even_for_the_right_passwor
     assert await _families(db, user.id) == {}
 
 
+@pytest.mark.over_limits
+@pytest.mark.skipif(LIMITS_ON, reason="exceeds the default rate limits on purpose")
 async def test_s3_4_09_success_resets_the_count_and_the_lock_ends_on_time(
     db: AsyncSession, db_connection: AsyncConnection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -294,10 +298,13 @@ async def committed_user(db_engine: AsyncEngine) -> AsyncIterator[str]:
     yield email
     async with AsyncSession(db_engine) as session, session.begin():
         user_id = (await session.execute(select(User.id).where(User.email == email))).scalar_one()
+        await session.execute(AUDIT_RETENTION)
         await session.execute(delete(AuditLog).where(AuditLog.actor_user_id == user_id))
         await session.execute(delete(User).where(User.id == user_id))
 
 
+@pytest.mark.over_limits
+@pytest.mark.skipif(LIMITS_ON, reason="exceeds the default rate limits on purpose")
 async def test_s3_4_10_concurrent_failures_are_all_counted(
     db_engine: AsyncEngine, committed_user: str
 ) -> None:
@@ -403,6 +410,8 @@ async def test_s3_4_15_replace_same_device_ends_only_that_device(
     assert sorted(map(str, families.values())) == sorted(["None", "None", "replaced"])
 
 
+@pytest.mark.over_limits
+@pytest.mark.skipif(LIMITS_ON, reason="exceeds the default rate limits on purpose")
 async def test_s3_4_16_database_down_at_login_is_a_generic_500_without_secrets(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -456,6 +465,8 @@ async def test_s3_4_03_any_other_integrity_error_at_signup_is_raised(
                 password=PASSWORD,
                 full_name="N" * 201,
                 client=ClientInfo(ip=None, user_agent=None),
+                settings=make_settings(),
+                now=datetime.now(UTC),
             )
 
 
@@ -465,6 +476,7 @@ async def race_email(db_engine: AsyncEngine) -> AsyncIterator[str]:
     yield email
     async with AsyncSession(db_engine) as session, session.begin():
         ids = list((await session.execute(select(User.id).where(User.email == email))).scalars())
+        await session.execute(AUDIT_RETENTION)
         await session.execute(delete(AuditLog).where(AuditLog.actor_user_id.in_(ids)))
         await session.execute(delete(User).where(User.id.in_(ids)))
 
@@ -554,16 +566,11 @@ async def test_s3_4_23_disabled_signup_is_not_advertised(db_connection: AsyncCon
     assert LOGIN in hidden
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Known gap, roadmap step 6: until email verification gates login, signing up "
-    "with an email and then logging in with that password shows whether the email was free",
-)
 async def test_s3_4_24_signup_then_login_does_not_reveal_whether_the_email_was_free(
     db_connection: AsyncConnection,
 ) -> None:
-    async with api_client(db_connection) as http:
+    """Closed in step 6: login waits for email verification (the default)."""
+    async with api_client(db_connection, auth=AuthSettings(require_verified_email=True)) as http:
         email = _email()
         signup = await http.post(SIGNUP, json={"email": email, "password": PASSWORD})
         if signup.status_code != 202:  # not the known gap: fail for real, not as "expected"

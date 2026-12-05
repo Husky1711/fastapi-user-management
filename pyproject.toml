@@ -83,6 +83,7 @@ asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers --cov=app --cov-report=term-missing"
 markers = [
     "services: needs real PostgreSQL and Redis (set RUN_SERVICE_TESTS=1)",
+    "over_limits: exceeds the default rate limits on purpose (lockouts, parallel bursts); skipped when TEST_DEFAULT_RATE_LIMITS=1",
 ]
 filterwarnings = ["error"]
 

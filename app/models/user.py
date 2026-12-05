@@ -56,6 +56,7 @@ class User(UUIDPrimaryKey, Timestamps, Base):
         CheckConstraint(
             "(status = 'deleted') = (deleted_at IS NOT NULL)", name="deleted_status_has_deleted_at"
         ),
+        Index("ix_users_created_at", "created_at"),
     )
 
     email: Mapped[str] = mapped_column(CITEXT, unique=True)

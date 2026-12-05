@@ -122,6 +122,23 @@ class RateLimitGate:
         except RateLimiterUnavailable as error:
             self._health.failed(error)
 
+    async def forget_login_failures(self, *, email: str) -> None:
+        """After a password reset: the owner's per-email login limits start empty again, so
+        an attacker who kept them drained can't keep the owner out (step 4 review, M7/M3).
+        Best effort, like the refund."""
+        if not self._settings.enabled:
+            return
+        names = ("login_per_email", "login_per_ip_email")
+        subjects = (email_subject(email), ip_email_subject(self._ip, email))
+        checks = [
+            (policy(name, getattr(self._settings, name)), subject)
+            for name, subject in zip(names, subjects, strict=True)
+        ]
+        try:
+            await self._limiter.forget(checks)
+        except RateLimiterUnavailable as error:
+            self._health.failed(error)
+
     def _checks(self, email: str | None, *, address: bool) -> list[tuple[Policy, str]]:
         names = {name for name, subject in self._route.policies if subject is Subject.IP}
         return [check for name, check in self._named_checks(email) if (name in names) is address]
@@ -243,6 +260,32 @@ REAUTH_LIMITS = RouteLimits(
     auth=False,
 )
 ME_LIMITS = RouteLimits("me", (_GLOBAL, ("me_per_session", Subject.SESSION)), auth=False)
+ORG_LIMITS = RouteLimits("org", (_GLOBAL, ("org_per_session", Subject.SESSION)), auth=False)
+ORG_CREATE_LIMITS = RouteLimits(
+    "org_create",
+    (_GLOBAL, ("org_per_session", Subject.SESSION), ("org_create_per_session", Subject.SESSION)),
+    auth=False,
+)
+# One-time token routes (verify email, reset password, accept an invitation): anonymous,
+# per address; fail closed like login.
+TOKEN_LIMITS = RouteLimits("token", (_GLOBAL, ("token_per_ip", Subject.IP)), auth=True)
+# Routes that email an address the caller names: per address and per email (the service
+# checks the email ones once it has the body). Fail closed: each request can send an email.
+EMAIL_SEND_LIMITS = RouteLimits(
+    "email_send",
+    (
+        _GLOBAL,
+        ("email_send_per_ip", Subject.IP),
+        ("email_send_per_email", Subject.EMAIL),
+    ),
+    auth=True,
+)
+INVITE_LIMITS = RouteLimits(
+    "invite",
+    (_GLOBAL, ("org_per_session", Subject.SESSION), ("invite_per_session", Subject.SESSION)),
+    auth=False,
+)
+ADMIN_LIMITS = RouteLimits("admin", (_GLOBAL, ("admin_per_session", Subject.SESSION)), auth=False)
 ROUTE_LIMITS = (
     SIGNUP_LIMITS,
     LOGIN_LIMITS,
@@ -250,6 +293,12 @@ ROUTE_LIMITS = (
     LOGOUT_LIMITS,
     REAUTH_LIMITS,
     ME_LIMITS,
+    ORG_LIMITS,
+    ORG_CREATE_LIMITS,
+    TOKEN_LIMITS,
+    EMAIL_SEND_LIMITS,
+    INVITE_LIMITS,
+    ADMIN_LIMITS,
 )
 
 

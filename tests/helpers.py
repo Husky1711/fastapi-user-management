@@ -1,6 +1,7 @@
 """Shared test helpers (plain functions; fixtures live in conftest.py)."""
 
 import asyncio
+import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
@@ -12,7 +13,10 @@ from pydantic import SecretStr
 from starlette.types import Message
 
 from app.core.config import (
+    AuthSettings,
     DatabaseSettings,
+    EmailBackend,
+    EmailSettings,
     Environment,
     JwtSettings,
     RateLimitSettings,
@@ -37,11 +41,19 @@ def make_settings(**overrides: Any) -> Settings:
     Rate limiting is off by default: every test shares one Redis, and flows that log in or
     re-enter a password many times on purpose would trip limits meant for real clients.
     Rate-limit tests turn it on (`rate_limit=RateLimitSettings()`), with their own keys."""
+    # TEST_DEFAULT_RATE_LIMITS=1 runs every test with the production limits on (CI does,
+    # once; step 4 review round 1, M5). Tests that exceed them on purpose set their own.
+    limits_on = os.environ.get("TEST_DEFAULT_RATE_LIMITS") == "1"
     values: dict[str, Any] = {
         "environment": Environment.TEST,
-        "rate_limit": RateLimitSettings(enabled=False),
+        "rate_limit": RateLimitSettings(enabled=limits_on),
     }
     values.update(overrides)
+    # Most tests sign up and log in at once; email verification has its own tests (step 6),
+    # which set `require_verified_email` explicitly.
+    auth = values.get("auth", AuthSettings())
+    if "require_verified_email" not in auth.model_fields_set:
+        values["auth"] = auth.model_copy(update={"require_verified_email": False})
     return Settings(_env_file=None, **values)
 
 
@@ -56,6 +68,7 @@ def strict_settings(
         "database": SAFE_DB,
         "redis": SAFE_REDIS,
         "rate_limit": RateLimitSettings(),  # strict environments refuse it switched off
+        "email": EmailSettings(backend=EmailBackend.SMTP),
     }
     values.update(overrides)
     return make_settings(**values)

@@ -3,7 +3,10 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -102,6 +105,7 @@ async def _end_after_failure(session: AsyncSession) -> None:
 
 
 UNIQUE_VIOLATION = "23505"
+FOREIGN_KEY_VIOLATION = "23503"
 
 
 def is_unique_violation(error: IntegrityError, constraint: str) -> bool:
@@ -113,6 +117,12 @@ def is_unique_violation(error: IntegrityError, constraint: str) -> bool:
     return sqlstate == UNIQUE_VIOLATION and getattr(cause, "constraint_name", None) == constraint
 
 
+def is_foreign_key_violation(error: IntegrityError) -> bool:
+    """True when a row is still referenced (or refers to a missing row): SQLSTATE 23503."""
+    cause = error.orig.__cause__ if error.orig is not None else None
+    return getattr(cause, "sqlstate", None) == FOREIGN_KEY_VIOLATION
+
+
 async def end_read(session: AsyncSession) -> None:
     """Finish the current (read-only) transaction now, returning its connection to the pool,
     before slow work such as password hashing (step 2 review R2-03). Loaded objects stay
@@ -121,6 +131,29 @@ async def end_read(session: AsyncSession) -> None:
         await session.commit()
 
 
-async def ping_database(engine: AsyncEngine) -> None:
+async def ping_database(engine: AsyncEngine, head: str | None = None) -> None:
+    """The database answers and, if `head` is given, is migrated to it: an instance must
+    not take traffic against a schema older than its code (step 2 review, R1-09)."""
     async with engine.connect() as connection:
-        await connection.execute(text("SELECT 1"))
+        if head is None:
+            await connection.execute(text("SELECT 1"))
+            return
+        found = await connection.execute(text("SELECT version_num FROM alembic_version"))
+        versions = set(found.scalars())
+    if versions != {head}:
+        raise SchemaBehind(f"database at {sorted(versions)}, code needs {head}")
+
+
+class SchemaBehind(RuntimeError):
+    """The database isn't migrated to the code's head (run `alembic upgrade head`)."""
+
+
+def migration_head() -> str:
+    """The newest migration shipped with the code (read once, at startup)."""
+    root = Path(__file__).resolve().parents[2]
+    config = Config(str(root / "alembic.ini"))
+    config.set_main_option("script_location", str(root / "migrations"))
+    head = ScriptDirectory.from_config(config).get_current_head()
+    if head is None:
+        raise RuntimeError("no migrations found")
+    return head

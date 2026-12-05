@@ -183,6 +183,14 @@ class RateLimiter:
         if checks:
             await self._run(_REFUND, checks, lambda p: [p.interval_us], now)
 
+    async def forget(self, checks: Sequence[tuple[Policy, str]]) -> None:
+        """Empty these buckets (the subject proved legitimate, e.g. a password reset)."""
+        if checks:
+            try:
+                await self._redis.delete(*[self.key(policy, subject) for policy, subject in checks])
+            except RedisError as error:
+                raise RateLimiterUnavailable(type(error).__name__) from error
+
     async def _run(
         self,
         source: str,
@@ -228,10 +236,22 @@ def policy(name: str, settings: PolicySettings) -> Policy:
 # Subjects: what a policy counts. The limiter hashes them; they are never stored or logged.
 
 
+_warned: list[bool] = []
+
+
+def _warn_unknown_address() -> None:
+    """Once per process: every caller without an address shares one bucket, which usually
+    means the proxy in front isn't trusted (`FORWARDED_ALLOW_IPS`) (review round 2, L7)."""
+    if not _warned:
+        _warned.append(True)
+        log.warning("client address unknown: such callers share one rate-limit bucket")
+
+
 def ip_subject(ip: str | None) -> str:
     """IPv4 per address; IPv6 per /64, the block one customer usually holds, so rotating
     through a single allocation doesn't escape the limit. Unknown callers share one bucket."""
     if ip is None:
+        _warn_unknown_address()
         return "ip:unknown"
     address = ipaddress.ip_address(ip)
     if isinstance(address, ipaddress.IPv6Address):

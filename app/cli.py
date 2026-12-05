@@ -10,10 +10,12 @@ import argparse
 import asyncio
 import getpass
 import sys
+from datetime import timedelta
 from typing import TextIO
 
 from sqlalchemy.exc import DBAPIError
 
+from app.core import clock
 from app.core.config import Settings, get_settings
 from app.core.emails import InvalidEmail
 from app.core.errors import Conflict
@@ -21,6 +23,7 @@ from app.core.redaction import mask_email
 from app.core.security import WeakPassword, start_password_hashing, stop_password_hashing
 from app.infra.database import create_engine, create_session_factory
 from app.services.admin import create_platform_admin
+from app.services.maintenance import cleanup
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -54,6 +57,19 @@ def _parser() -> argparse.ArgumentParser:
         "create-admin", help="Create a platform admin (password read from standard input)."
     )
     create.add_argument("--email", required=True)
+    clean = commands.add_parser(
+        "cleanup",
+        help="Delete sessions, one-time tokens and invitations that expired long ago "
+        "(run daily from cron).",
+    )
+    clean.add_argument(
+        "--keep-days",
+        type=int,
+        default=30,
+        choices=range(1, 3651),
+        metavar="DAYS",
+        help="Keep expired rows this many days (default 30).",
+    )
     return parser
 
 
@@ -100,8 +116,26 @@ async def run(
         args = _parser().parse_args(argv)
     except SystemExit as exit_:
         return int(exit_.code or 0)
+    settings = settings or get_settings()
+    if args.command == "cleanup":
+        return await _cleanup(timedelta(days=args.keep_days), settings, out, err)
     password = _read_password(stdin)
-    return await _create_admin(args.email, password, settings or get_settings(), out, err)
+    return await _create_admin(args.email, password, settings, out, err)
+
+
+async def _cleanup(keep: timedelta, settings: Settings, out: TextIO, err: TextIO) -> int:
+    engine = create_engine(settings.database)
+    try:
+        async with create_session_factory(engine)() as session:
+            deleted = await cleanup(session, now=clock.now(), keep=keep)
+    except (OSError, DBAPIError) as error:
+        print(database_problem(error), file=err)
+        return EXIT_FAILED
+    finally:
+        await engine.dispose()
+    summary = ", ".join(f"{count} {table}" for table, count in deleted.items())
+    print(f"Deleted {summary}.", file=out)
+    return EXIT_OK
 
 
 def main() -> None:

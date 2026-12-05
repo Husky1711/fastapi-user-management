@@ -9,34 +9,41 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 
 from app.core import clock
-from app.core.deps import AppSettings, Authenticated, Client, DbSession
+from app.core.deps import AppSettings, Authenticated, Client, DbSession, Mail
 from app.core.errors import NotFound
 from app.core.rate_limiting import (
+    EMAIL_SEND_LIMITS,
     LOGIN_LIMITS,
     LOGOUT_LIMITS,
     REAUTH_LIMITS,
     REFRESH_LIMITS,
     SIGNUP_LIMITS,
+    TOKEN_LIMITS,
     RateLimitGate,
     rate_limit,
 )
 from app.schemas.auth import (
+    EmailIn,
+    EmailSentOut,
     LoginIn,
+    PasswordResetIn,
     ReauthIn,
     RefreshIn,
     SignupAcceptedOut,
     SignupIn,
+    TokenIn,
     TokenOut,
     password_of,
 )
 from app.schemas.errors import (
     AUTH_RATE_LIMITED_RESPONSE,
+    INVALID_TOKEN_RESPONSE,
     NOT_FOUND_RESPONSE,
     RATE_LIMITED_RESPONSE,
     REAUTH_BUSY_RESPONSE,
     UNAUTHORIZED_RESPONSE,
 )
-from app.services import auth
+from app.services import account, auth
 from app.services.auth import IssuedTokens
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -64,11 +71,99 @@ def token_out(tokens: IssuedTokens) -> TokenOut:
     responses={**NOT_FOUND_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
     summary="Create an account (the answer is the same whether or not the email is taken)",
 )
-async def signup(body: SignupIn, session: DbSession, client: Client) -> SignupAcceptedOut:
-    await auth.signup(
-        session, email=body.email, password=body.password, full_name=body.full_name, client=client
+async def signup(
+    body: SignupIn, session: DbSession, client: Client, settings: AppSettings, mail: Mail
+) -> SignupAcceptedOut:
+    email = await auth.signup(
+        session,
+        email=body.email,
+        password=body.password,
+        full_name=body.full_name,
+        client=client,
+        settings=settings,
+        now=clock.now(),
     )
+    mail.send_later(email)
     return SignupAcceptedOut()
+
+
+@router.post(
+    "/verify-email",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit(TOKEN_LIMITS))],
+    responses={400: INVALID_TOKEN_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
+    summary="Confirm your email address with the token from the email",
+)
+async def verify_email(body: TokenIn, session: DbSession, client: Client) -> None:
+    await account.verify_email(session, token=body.token, client=client, now=clock.now())
+
+
+@router.post(
+    "/verify-email/resend",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=EmailSentOut,
+    responses=AUTH_RATE_LIMITED_RESPONSE,
+    summary="Send a new confirmation link (same answer for any email)",
+)
+async def resend_verification(
+    body: EmailIn,
+    session: DbSession,
+    client: Client,
+    settings: AppSettings,
+    mail: Mail,
+    limits: Annotated[RateLimitGate, Depends(rate_limit(EMAIL_SEND_LIMITS))],
+) -> EmailSentOut:
+    email = await account.resend_verification(
+        session, settings, email=body.email, client=client, now=clock.now(), limits=limits
+    )
+    mail.send_later(email)
+    return EmailSentOut()
+
+
+@router.post(
+    "/password-reset/request",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=EmailSentOut,
+    responses=AUTH_RATE_LIMITED_RESPONSE,
+    summary="Email a password reset link (same answer for any email)",
+)
+async def request_password_reset(
+    body: EmailIn,
+    session: DbSession,
+    client: Client,
+    settings: AppSettings,
+    mail: Mail,
+    limits: Annotated[RateLimitGate, Depends(rate_limit(EMAIL_SEND_LIMITS))],
+) -> EmailSentOut:
+    email = await account.request_password_reset(
+        session, settings, email=body.email, client=client, now=clock.now(), limits=limits
+    )
+    mail.send_later(email)
+    return EmailSentOut()
+
+
+@router.post(
+    "/password-reset/confirm",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={400: INVALID_TOKEN_RESPONSE, **AUTH_RATE_LIMITED_RESPONSE},
+    summary="Set a new password with the reset token (every device is signed out)",
+)
+async def reset_password(
+    body: PasswordResetIn,
+    session: DbSession,
+    client: Client,
+    mail: Mail,
+    limits: Annotated[RateLimitGate, Depends(rate_limit(TOKEN_LIMITS))],
+) -> None:
+    email = await account.reset_password(
+        session,
+        token=body.token,
+        new_password=body.new_password,
+        client=client,
+        now=clock.now(),
+        limits=limits,
+    )
+    mail.send_later(email)
 
 
 @router.post(

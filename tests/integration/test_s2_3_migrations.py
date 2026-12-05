@@ -28,6 +28,7 @@ TRIGGERS = {
     "memberships_role_scope",
     "invitations_role_scope",
     "roles_organization_fixed",
+    "audit_logs_append_only",
 }
 
 

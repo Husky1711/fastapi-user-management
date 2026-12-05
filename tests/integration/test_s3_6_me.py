@@ -19,7 +19,7 @@ from app.repositories import SessionRepository
 from app.services import audit
 from app.services import me as me_service
 from tests.api import api_client, signed_in
-from tests.db import SERVICES, reauth_counters
+from tests.db import LIMITS_ON, SERVICES, reauth_counters
 
 pytestmark = SERVICES
 SIGNUP, LOGIN, REFRESH = "/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/refresh"
@@ -335,6 +335,8 @@ async def test_s3_6_16_ending_the_same_session_twice_is_404_the_second_time(
     assert await reauth_counters(db, email) == [(0, 0)]
 
 
+@pytest.mark.over_limits
+@pytest.mark.skipif(LIMITS_ON, reason="exceeds the default rate limits on purpose")
 async def test_s3_6_21_typos_then_right_password_404_clicks_keep_the_owner_signed_in(
     db: AsyncSession, db_connection: AsyncConnection
 ) -> None:
@@ -432,6 +434,8 @@ async def test_s3_6_19_the_reentry_body_is_validated(
     assert set(await reauth_counters(db, email)) == {(0, 0)}
 
 
+@pytest.mark.over_limits
+@pytest.mark.skipif(LIMITS_ON, reason="exceeds the default rate limits on purpose")
 async def test_s3_6_20_a_locked_account_can_still_end_a_thiefs_sessions(
     db: AsyncSession, db_connection: AsyncConnection
 ) -> None:
