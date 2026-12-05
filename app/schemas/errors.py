@@ -69,6 +69,20 @@ API_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 UNAUTHORIZED_RESPONSE: dict[int | str, dict[str, Any]] = {
     401: _problem(ProblemOut, "Not authenticated, or credentials / token not accepted"),
 }
+# Rate-limited routes (ADR-0008); authentication routes fail closed when Redis is down.
+RATE_LIMITED_RESPONSE: dict[int | str, dict[str, Any]] = {
+    429: _problem(
+        ProblemOut, "Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds"
+    ),
+}
+AUTH_RATE_LIMITED_RESPONSE: dict[int | str, dict[str, Any]] = {
+    **RATE_LIMITED_RESPONSE,
+    503: _problem(
+        ProblemOut,
+        "The rate limiter is unavailable (`rate_limit.unavailable`), or too many password "
+        "checks are waiting (`auth.busy`, login and signup); retry shortly",
+    ),
+}
 # Routes that ask for the current password again (ADR-0012).
 REAUTH_BUSY_RESPONSE: dict[int | str, dict[str, Any]] = {
     409: _problem(

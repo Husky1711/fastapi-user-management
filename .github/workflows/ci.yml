@@ -171,6 +171,12 @@ jobs:
           name: test-report
           path: reports/
 
+      - name: "4.5-01/02/03 Load: limits within 1 % at 500 req/s (one and four instances), p99 recorded"
+        env:
+          RUN_LOAD_TESTS: "1"
+        run: |
+          uv run pytest tests/load -p no:cacheprovider --no-cov -q
+          cat load-report.json
   compose:
     name: Docker Compose smoke test
     runs-on: ubuntu-latest
@@ -296,6 +302,19 @@ jobs:
           code=$(curl -s -o body.json -w '%{http_code}' -X POST $api/auth/login \
             -H 'Content-Type: application/json' -H 'Transfer-Encoding: chunked' --data-binary @big.txt)
           test "$code" = 413 && test "$(jq -r .code body.json)" = request.too_large
+      - name: "4.4-10 Rapid wrong logins from one address get 429 with Retry-After and RateLimit headers"
+        run: |
+          api=http://localhost:8000/api/v1
+          for n in $(seq 1 12); do
+            code=$(curl -s -D headers.txt -o body.json -w '%{http_code}' -X POST "$api/auth/login" \
+              -H 'Content-Type: application/json' \
+              -d "{\"email\":\"nobody-$n@example.com\",\"password\":\"Wrong-Passw0rd-1\"}")
+            [ "$code" = 429 ] && break
+          done
+          test "$code" = 429
+          test "$(jq -r .code body.json)" = rate_limit.exceeded
+          grep -qi '^retry-after: [1-9]' headers.txt
+          grep -qi '^ratelimit-limit: 10' headers.txt
       - name: "1.6-02 Container runs as a non-root user"
         run: |
           uid=$(docker compose exec -T app id -u)

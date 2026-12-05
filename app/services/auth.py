@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
@@ -93,7 +94,7 @@ async def signup(
     email = normalize_email(email)
     check_password_rules(password)
     await end_read(session)
-    password_hash = await hash_password(password)
+    password_hash = await hash_password(password, anonymous=True)
     users = UserRepository(session)
     try:
         async with transaction(session):
@@ -112,6 +113,16 @@ async def signup(
         # The same email signed up concurrently, or a deleted account still holds it.
 
 
+class LimitCheck(Protocol):
+    """The request's rate limit, for policies that need the email (login). Raises when the
+    request is over a limit (ADR-0008)."""
+
+    async def check(self, *, email: str | None = None) -> None: ...
+
+    async def succeeded(self, *, email: str | None = None) -> None:
+        """The attempt was legitimate: policies that count failures only give it back."""
+
+
 async def login(
     session: AsyncSession,
     settings: Settings,
@@ -120,23 +131,27 @@ async def login(
     password: str,
     client: ClientInfo,
     now: datetime,
+    limits: LimitCheck,
 ) -> IssuedTokens:
+    await limits.check(email=email)  # before any database or password work
     user = await _user_by_email(session, email)
     await end_read(session)  # no pool connection is held while Argon2 runs
     if user is None:
         await verify_dummy_password(password)
         raise InvalidCredentials
-    if not await verify_password(user.password_hash, password):
+    if not await verify_password(user.password_hash, password, anonymous=True):
         await count_failed_login(session, settings.auth, user.id, client, now, LOGIN_FAILED)
         raise InvalidCredentials
     verified = Verified(hash=user.password_hash, rehash=None)
     # The upgrade hash runs only for an account that can log in: on a locked or disabled
     # one it would make a right guess slower than a wrong one (a timing oracle, audit run 2).
     if can_log_in(user, now) and password_needs_rehash(user.password_hash):
-        verified = Verified(hash=user.password_hash, rehash=await hash_password(password))
+        rehash = await hash_password(password, anonymous=True)
+        verified = Verified(hash=user.password_hash, rehash=rehash)
     tokens = await _complete_login(session, settings, user.id, verified, client, now)
     if tokens is None:  # raised after the commit, so the "refused" audit entry is kept
         raise InvalidCredentials
+    await limits.succeeded(email=email)
     return tokens
 
 
@@ -186,6 +201,7 @@ def can_log_in(user: User, now: datetime) -> bool:
 
 def _mark_login(user: User, now: datetime, new_hash: str | None) -> None:
     user.failed_login_count = 0
+    user.failed_login_window_start = None
     user.locked_until = None
     user.last_login_at = now
     if new_hash is not None:  # parameters were raised since this hash was made

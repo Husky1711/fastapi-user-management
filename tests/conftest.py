@@ -4,14 +4,28 @@ from collections.abc import AsyncIterator
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from pydantic import SecretStr
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from tests.db import SERVICE_DATABASE_URL
+from app.core.config import RedisSettings
+from app.infra.redis import create_redis
+from tests.db import SERVICE_DATABASE_URL, SERVICE_REDIS_URL
 from tests.helpers import app_with, check_ok, client_for
 
 APP_ENV_NAMES = frozenset({"ENVIRONMENT", "DEBUG", "APP_NAME", "VERSION"})
-APP_ENV_PREFIXES = ("DATABASE__", "REDIS__", "JWT__", "CORS__", "LOG__", "HEALTH__")
+APP_ENV_PREFIXES = (
+    "DATABASE__",
+    "REDIS__",
+    "JWT__",
+    "CORS__",
+    "LOG__",
+    "HEALTH__",
+    "AUTH__",
+    "REQUEST__",
+    "RATE_LIMIT__",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -66,3 +80,12 @@ async def db(db_connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
         yield session
     finally:
         await session.close()
+
+
+@pytest.fixture
+async def redis_client() -> AsyncIterator[Redis]:
+    """Client on the real test Redis (only for tests marked `services`). Tests isolate their
+    keys with a unique prefix instead of flushing the shared database."""
+    client = create_redis(RedisSettings(url=SecretStr(SERVICE_REDIS_URL)))  # as the app builds it
+    yield client
+    await client.aclose()

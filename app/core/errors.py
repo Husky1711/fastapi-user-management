@@ -86,6 +86,20 @@ class RateLimited(AppError):
     default_detail = "Too many requests. Try again later."
 
 
+class ServiceBusy(AppError):
+    status_code = HTTPStatus.SERVICE_UNAVAILABLE
+    default_code = "service.busy"
+    default_detail = "The service is busy. Try again shortly."
+
+
+class RateLimitUnavailable(AppError):
+    """The limiter can't answer and the route fails closed (authentication routes)."""
+
+    status_code = HTTPStatus.SERVICE_UNAVAILABLE
+    default_code = "rate_limit.unavailable"
+    default_detail = "The service is temporarily unavailable. Try again shortly."
+
+
 def _status_phrase(status: int) -> str:
     try:
         return HTTPStatus(status).phrase

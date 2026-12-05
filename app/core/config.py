@@ -11,7 +11,7 @@ safety check has passed.
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
@@ -65,6 +65,10 @@ class DatabaseSettings(_Section):
 
 class RedisSettings(_Section):
     url: SecretStr = SecretStr(f"redis://:{DEV_REDIS_PASSWORD}@localhost:6379/0")
+    # Connections per app process. A request waits up to `pool_timeout_seconds` for a free
+    # one instead of failing at once, so a burst doesn't look like Redis being down.
+    max_connections: int = Field(default=50, ge=1, le=1000)
+    pool_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
 
 
 class JwtSettings(_Section):
@@ -108,6 +112,9 @@ class AuthSettings(_Section):
     # cancelled or the process died) counts as a wrong password (ADR-0012).
     reauth_pending_timeout_seconds: int = Field(default=120, ge=30, le=900)
     lockout_threshold: int = Field(default=5, ge=3, le=20)
+    # Anonymous password checks (login, signup) running or queued per process; more are
+    # refused at once with 503 auth.busy, so signed-in re-entries never wait behind a flood.
+    anonymous_hash_queue: int = Field(default=32, ge=1, le=10_000)
     lockout_minutes: int = Field(default=15, ge=1, le=1440)
     session_strategy: SessionStrategy = SessionStrategy.ALLOW_MULTIPLE
     max_sessions: int = Field(default=5, ge=1, le=100)
@@ -167,6 +174,46 @@ class UnsafeConfigurationError(RuntimeError):
         super().__init__(f"Unsafe configuration for {environment}: " + "; ".join(problems))
 
 
+class PolicySettings(_Section):
+    """One rate-limit policy: `rate` requests per `period`, up to `burst` at once (ADR-0008).
+    Period: ISO 8601 duration (PT1M) or seconds."""
+
+    rate: int = Field(ge=1, le=1_000_000)
+    period: timedelta = Field(gt=timedelta(0), le=timedelta(days=1))
+    burst: int = Field(ge=1, le=10_000)
+
+
+def _policy(rate: int, period: timedelta, burst: int) -> Any:  # Any: a pydantic default_factory
+    return Field(default_factory=lambda: PolicySettings(rate=rate, period=period, burst=burst))
+
+
+_MINUTE = timedelta(minutes=1)
+
+
+class RateLimitSettings(_Section):
+    """Named policies, each set with RATE_LIMIT__<NAME>__RATE / __PERIOD / __BURST. An unknown
+    name is refused at startup (extra="forbid")."""
+
+    enabled: bool = True
+    # When Redis can't answer: authentication routes fail closed (503) unless this is true,
+    # which strict environments refuse; other routes fail open.
+    auth_fail_open: bool = False
+    global_per_ip: PolicySettings = _policy(300, _MINUTE, 100)
+    login_per_ip: PolicySettings = _policy(10, _MINUTE, 10)
+    login_per_email: PolicySettings = _policy(10, 15 * _MINUTE, 5)
+    # Counts failures only (refunded on success). Its burst plus what refills within the
+    # lockout window stays below AUTH__LOCKOUT_THRESHOLD, so one source can never lock the
+    # account (checked at startup; step 3 review round 5 M1, step 4 review round 1 H1).
+    login_per_ip_email: PolicySettings = _policy(3, 30 * _MINUTE, 3)
+    # An hourly ceiling per address, as the old code had (step 4 review round 1, M2).
+    login_per_ip_hour: PolicySettings = _policy(100, 60 * _MINUTE, 100)
+    signup_per_ip: PolicySettings = _policy(10, 60 * _MINUTE, 5)
+    refresh_per_ip: PolicySettings = _policy(60, _MINUTE, 30)
+    reauth_per_session: PolicySettings = _policy(10, 15 * _MINUTE, 5)
+    reauth_per_ip: PolicySettings = _policy(30, 15 * _MINUTE, 10)
+    me_per_session: PolicySettings = _policy(120, _MINUTE, 60)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -188,6 +235,7 @@ class Settings(BaseSettings):
     log: LogSettings = Field(default_factory=LogSettings)
     health: HealthSettings = Field(default_factory=HealthSettings)
     request: RequestSettings = Field(default_factory=RequestSettings)
+    rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
 
     @model_validator(mode="after")
     def _refresh_outlives_access(self) -> Self:
@@ -196,6 +244,32 @@ class Settings(BaseSettings):
         access = timedelta(seconds=self.jwt.access_ttl_seconds)
         if self.auth.refresh_ttl < 2 * access:
             raise ValueError("AUTH__REFRESH_TTL must be at least twice JWT__ACCESS_TTL_SECONDS")
+        return self
+
+    @model_validator(mode="after")
+    def _source_limited_before_lockout(self) -> Self:
+        """One address guessing one account must never reach the lockout: within any lockout
+        window it gets at most its burst plus the cells that refill meanwhile."""
+        source = self.rate_limit.login_per_ip_email
+        window = timedelta(minutes=self.auth.lockout_minutes)
+        most = source.burst + (window * source.rate) // source.period
+        if most >= self.auth.lockout_threshold:
+            raise ValueError(
+                "RATE_LIMIT__LOGIN_PER_IP_EMAIL allows a source to reach AUTH__LOCKOUT_THRESHOLD"
+                " within AUTH__LOCKOUT_MINUTES; lower its burst or rate"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _anonymous_queue_drains_before_reauth_timeout(self) -> Self:
+        """A queued anonymous check must finish well before a re-entry slot would be declared
+        stale (ADR-0012); a hash takes well under 1 s, so 1 s each is a safe bound."""
+        worst = self.auth.anonymous_hash_queue / self.auth.password_hash_workers
+        if worst >= self.auth.reauth_pending_timeout_seconds:
+            raise ValueError(
+                "AUTH__ANONYMOUS_HASH_QUEUE / AUTH__PASSWORD_HASH_WORKERS must stay below"
+                " AUTH__REAUTH_PENDING_TIMEOUT_SECONDS"
+            )
         return self
 
     @property
@@ -217,6 +291,10 @@ class Settings(BaseSettings):
             problems.append("DEBUG must be false")
         problems += _url_password_problems("DATABASE__URL", self.database.url)
         problems += _url_password_problems("REDIS__URL", self.redis.url)
+        if not self.rate_limit.enabled:
+            problems.append("RATE_LIMIT__ENABLED must be true")
+        if self.rate_limit.auth_fail_open:
+            problems.append("RATE_LIMIT__AUTH_FAIL_OPEN must be false")
         return problems
 
     def ensure_safe(self) -> None:

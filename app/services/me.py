@@ -166,6 +166,7 @@ async def _replace_password(
 ) -> None:
     user.password_hash = new_hash
     user.failed_login_count = 0
+    user.failed_login_window_start = None
     await SessionRepository(session).revoke_all(
         user_id=user.id,
         reason=RevokeReason.PASSWORD_CHANGED,
