@@ -102,6 +102,7 @@ async def _end_after_failure(session: AsyncSession) -> None:
 
 
 UNIQUE_VIOLATION = "23505"
+FOREIGN_KEY_VIOLATION = "23503"
 
 
 def is_unique_violation(error: IntegrityError, constraint: str) -> bool:
@@ -111,6 +112,12 @@ def is_unique_violation(error: IntegrityError, constraint: str) -> bool:
     cause = error.orig.__cause__ if error.orig is not None else None  # the asyncpg error
     sqlstate = getattr(cause, "sqlstate", None)
     return sqlstate == UNIQUE_VIOLATION and getattr(cause, "constraint_name", None) == constraint
+
+
+def is_foreign_key_violation(error: IntegrityError) -> bool:
+    """True when a row is still referenced (or refers to a missing row): SQLSTATE 23503."""
+    cause = error.orig.__cause__ if error.orig is not None else None
+    return getattr(cause, "sqlstate", None) == FOREIGN_KEY_VIOLATION
 
 
 async def end_read(session: AsyncSession) -> None:

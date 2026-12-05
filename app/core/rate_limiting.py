@@ -243,6 +243,12 @@ REAUTH_LIMITS = RouteLimits(
     auth=False,
 )
 ME_LIMITS = RouteLimits("me", (_GLOBAL, ("me_per_session", Subject.SESSION)), auth=False)
+ORG_LIMITS = RouteLimits("org", (_GLOBAL, ("org_per_session", Subject.SESSION)), auth=False)
+ORG_CREATE_LIMITS = RouteLimits(
+    "org_create",
+    (_GLOBAL, ("org_per_session", Subject.SESSION), ("org_create_per_session", Subject.SESSION)),
+    auth=False,
+)
 ROUTE_LIMITS = (
     SIGNUP_LIMITS,
     LOGIN_LIMITS,
@@ -250,6 +256,8 @@ ROUTE_LIMITS = (
     LOGOUT_LIMITS,
     REAUTH_LIMITS,
     ME_LIMITS,
+    ORG_LIMITS,
+    ORG_CREATE_LIMITS,
 )
 
 

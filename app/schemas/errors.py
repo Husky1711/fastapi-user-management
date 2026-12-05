@@ -93,3 +93,21 @@ REAUTH_BUSY_RESPONSE: dict[int | str, dict[str, Any]] = {
 NOT_FOUND_RESPONSE: dict[int | str, dict[str, Any]] = {
     404: _problem(ProblemOut, "Not found (or not visible to you)"),
 }
+# Organization routes: 404 for non-members (the org's existence isn't revealed), 403 for a
+# member without the permission.
+ORG_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **UNAUTHORIZED_RESPONSE,
+    **RATE_LIMITED_RESPONSE,
+    **NOT_FOUND_RESPONSE,
+    403: _problem(
+        ProblemOut,
+        "You lack the permission (`org.forbidden`), or the change would give or take more "
+        "than you have (`role.exceeds_your_permissions`, `role.system_read_only`)",
+    ),
+}
+
+
+def conflict(*codes: str) -> dict[int | str, dict[str, Any]]:
+    """A documented 409 listing the route's conflict codes."""
+    listed = ", ".join(f"`{code}`" for code in codes)
+    return {409: _problem(ProblemOut, f"Conflicts with the current state: {listed}")}

@@ -26,7 +26,7 @@ How we get from the current code (reviewed at commit `209a9bd`, rated 4/10) to t
 | 2 | Database foundation | ✅ Done (review round 3: 8.9/10; Scalability 8 carried to step 3) |
 | 3 | Authentication core | ✅ Done (review round 10: 9.0/10) |
 | 4 | Rate limiting | ✅ Done (review round 2: 8.4/10, areas at 8 fixed or carried) |
-| 5 | Organizations, memberships & permissions | ⬜ Not started |
+| 5 | Organizations, memberships & permissions | ✅ Built (final gate pending) |
 | 6 | Account lifecycle & email | ⬜ Not started |
 | 7 | Platform admin, audit log & events | ⬜ Not started |
 | 8 | API polish, performance & operations | ⬜ Not started |
@@ -185,14 +185,14 @@ blocking Redis; wrong `Retry-After`.
 
 **Goal:** multi-tenant organizations with permission-based access control.
 
-- [ ] Organizations CRUD; creator becomes `owner`; slug unique
-- [ ] `get_current_org` + `require_permission("x:y")` dependencies (404 for non-members, 403 for missing permission)
-- [ ] Members: list (paginated), change role, remove; cannot remove or demote the last owner
-- [ ] Roles: list, create custom role, edit permissions (`roles:manage`)
-- [ ] Transfer ownership
-- [ ] `MAX_ORGS_PER_USER` setting (ADR-0003) enforced on create and accept-invite
-- [ ] `GET /me/organizations`
-- [ ] Tenant-isolation test suite: a member of org A gets 404 for every org-B endpoint
+- [x] Organizations CRUD; creator becomes `owner`; slug unique
+- [x] `get_current_org` + `require_permission("x:y")` dependencies (404 for non-members, 403 for missing permission)
+- [x] Members: list (paginated), change role, remove; cannot remove or demote the last owner
+- [x] Roles: list, create custom role, edit permissions (`roles:manage`)
+- [x] Transfer ownership
+- [x] `MAX_ORGS_PER_USER` setting (ADR-0003) enforced on create (accept-invite: step 6)
+- [x] `GET /me/organizations`
+- [x] Tenant-isolation test suite: a member of org A gets 404 for every org-B endpoint
 
 **Fixes from review:** hard-coded role `if/elif` chains; missing org-admin role; signup
 forcing org 1; `/users` returning a different shape per role; no pagination (limit 100);

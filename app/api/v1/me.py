@@ -18,7 +18,8 @@ from app.schemas.errors import (
     UNAUTHORIZED_RESPONSE,
 )
 from app.schemas.me import MeOut, PasswordChangeIn, SessionOut
-from app.services import me
+from app.schemas.organizations import MyOrgOut
+from app.services import me, organizations
 
 router = APIRouter(prefix="/me", tags=["me"], responses=UNAUTHORIZED_RESPONSE)
 
@@ -50,6 +51,21 @@ async def sessions(
 ) -> Page[SessionOut]:
     found = await me.list_sessions(session, current, page=page, now=clock.now())
     items = [SessionOut.of(row, current_family=current.session_id) for row in found.items]
+    return Page(items=items, total=found.total, limit=page.limit, offset=page.offset)
+
+
+@router.get(
+    "/organizations",
+    response_model=Page[MyOrgOut],
+    dependencies=[_READ_LIMITED],
+    responses=RATE_LIMITED_RESPONSE,
+    summary="Organizations you belong to, with your role in each",
+)
+async def my_organizations(
+    current: Authenticated, session: DbSession, page: Annotated[PaginationParams, Query()]
+) -> Page[MyOrgOut]:
+    found = await organizations.list_mine(session, current, page)
+    items = [MyOrgOut.of(membership) for membership in found.items]
     return Page(items=items, total=found.total, limit=page.limit, offset=page.offset)
 
 

@@ -212,6 +212,16 @@ class RateLimitSettings(_Section):
     reauth_per_session: PolicySettings = _policy(10, 15 * _MINUTE, 5)
     reauth_per_ip: PolicySettings = _policy(30, 15 * _MINUTE, 10)
     me_per_session: PolicySettings = _policy(120, _MINUTE, 60)
+    org_per_session: PolicySettings = _policy(120, _MINUTE, 60)
+    # Creating an organization (also bounded in total by ORG__MAX_ORGS_PER_USER).
+    org_create_per_session: PolicySettings = _policy(10, 60 * _MINUTE, 5)
+
+
+class OrgSettings(_Section):
+    # Organizations a user may belong to (ADR-0003); 1 for one-organization products.
+    max_orgs_per_user: int = Field(default=20, ge=1, le=10_000)
+    # Custom roles per organization, so role lists stay small.
+    max_custom_roles: int = Field(default=50, ge=0, le=1_000)
 
 
 class Settings(BaseSettings):
@@ -236,6 +246,7 @@ class Settings(BaseSettings):
     health: HealthSettings = Field(default_factory=HealthSettings)
     request: RequestSettings = Field(default_factory=RequestSettings)
     rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
+    org: OrgSettings = Field(default_factory=OrgSettings)
 
     @model_validator(mode="after")
     def _refresh_outlives_access(self) -> Self:

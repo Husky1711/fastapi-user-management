@@ -22,8 +22,10 @@ review and one security audit over everything at the end; no open Critical/High 
 
 ## How to work (the whole day)
 
-- **One branch and one PR per step** (`step-5/orgs`, …). Merge into `v2` as soon as local
-  `make check` and CI are green. No per-step review or audit.
+- **Build steps 5–9 locally, one PR at the end** (owner, 2026-12-05). One branch per step,
+  each stacked on the last (`step-5/orgs`, `step-6/email`, …), committed when local
+  `make check` is green and pushed as a backup (a plain push starts no CI). Then one PR for
+  steps 5–9 into `v2`, one CI run, the final gate, merge. No per-step review or audit.
 - **Tests with the code, always**, in `tests/integration/test_s<step>_<topic>.py`:
   success, 401, 403/404, 422 for every endpoint, plus the specific attack cases listed
   below. No scenario tables; test names keep the `test_s<step>_…` prefix.

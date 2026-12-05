@@ -29,7 +29,7 @@ POLICY_NAMES = [
 def test_s4_2_01_defaults_load_and_every_policy_is_documented_with_its_default() -> None:
     settings = make_settings()
     documented = Path(".env.example").read_text()
-    assert len(POLICY_NAMES) == 10
+    assert len(POLICY_NAMES) == 12
     for name in POLICY_NAMES:
         built = policy(name, getattr(settings.rate_limit, name))
         prefix = f"RATE_LIMIT__{name.upper()}__"

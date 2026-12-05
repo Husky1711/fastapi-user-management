@@ -1,8 +1,9 @@
 """Request dependencies shared by routers."""
 
 import ipaddress
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -12,7 +13,9 @@ from app.core import clock
 from app.core.client import USER_AGENT_MAX_LENGTH, ClientInfo
 from app.core.config import Settings
 from app.core.errors import NO_STORE_HEADERS, Unauthorized
+from app.services import organizations
 from app.services.auth import CurrentUser, authenticate
+from app.services.organizations import OrgContext
 
 
 async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
@@ -89,3 +92,23 @@ def app_settings(request: Request) -> Settings:
 
 
 AppSettings = Annotated[Settings, Depends(app_settings)]
+
+
+async def current_org(org_id: UUID, current: Authenticated, session: DbSession) -> OrgContext:
+    """The signed-in user's membership in the organization named in the path; 404 for an
+    outsider (ARCHITECTURE §5)."""
+    return await organizations.org_context(session, current, org_id)
+
+
+CurrentOrg = Annotated[OrgContext, Depends(current_org)]
+
+
+def require_permission(permission: str) -> Callable[[OrgContext], Awaitable[OrgContext]]:
+    """`Depends(require_permission("members:update"))`: 404 for non-members, 403 without the
+    permission. Routes check permissions, never role names."""
+
+    async def allowed(context: CurrentOrg) -> OrgContext:
+        organizations.require(context, permission)
+        return context
+
+    return allowed
